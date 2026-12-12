@@ -406,7 +406,7 @@ em { color: var(--warm-earth); font-style: normal; }
 .featured-links a { color: var(--deep-earth); }
 .featured-links a:hover { color: var(--orange); transform: translateY(-3px); }
 
-/* diagram panel */
+/* Featured visual panel */
 .featured-visual {
   border-radius: var(--border-radius);
   background: linear-gradient(180deg, rgba(125,70,38,0.35), rgba(125,70,38,0.35));
@@ -415,28 +415,6 @@ em { color: var(--warm-earth); font-style: normal; }
   transition: var(--transition);
 }
 .featured-visual:hover { border-color: var(--orange); box-shadow: 0 20px 40px -20px var(--warm-shadow); }
-.diagram { width: 100%; height: auto; }
-
-/* diagram theming */
-.dg-cell rect { fill: var(--paper); stroke: var(--sand); stroke-width: 1.5; }
-.dg-cell .dg-cell-hot { fill: var(--orange-tint); stroke: var(--orange); }
-.dg-cell .dg-cell-dut { fill: rgba(244,199,94,0.14); stroke: var(--orange); }
-.dg-mesh rect { fill: var(--paper); stroke: var(--sand); }
-.dg-arrow line { stroke: var(--earth); stroke-width: 1.6; stroke-linecap: round; }
-.dg-arrow .dg-dashed { stroke: var(--orange); stroke-dasharray: 4 5; }
-.dg-out line { stroke: var(--orange); }
-.dg-faint .dg-label, .dg-label { fill: var(--orange); font-family: var(--font-mono); font-size: 15px; }
-.dg-blocktext text { fill: var(--warm-earth); font-family: var(--font-mono); font-size: 12.5px; text-anchor: middle; }
-.dg-blocktext .dg-dut { fill: var(--orange); font-weight: 600; }
-.dg-blocktext .dg-sub, .dg-sub { fill: var(--earth); font-family: var(--font-mono); font-size: 10.5px; }
-.dg-mac text { fill: var(--orange); font-family: var(--font-mono); font-size: 12px; }
-.dg-accum { fill: var(--orange); font-family: var(--font-mono); font-size: 30px; }
-.dg-bus { fill: var(--sand); stroke: var(--dark-earth); stroke-width: 1; }
-.dg-buslabel { fill: var(--earth); font-family: var(--font-mono); font-size: 11px; }
-.dg-badge rect { fill: var(--cream); stroke: var(--orange); stroke-width: 1.4; }
-.dg-badge-num { fill: var(--orange); font-family: var(--font-mono); font-size: 20px; font-weight: 600; text-anchor: middle; }
-.dg-badge-sub { fill: var(--warm-earth); font-family: var(--font-mono); font-size: 10.5px; text-anchor: middle; }
-
 /* ------------------------ projects grid ------------------------- */
 .projects-grid {
   display: grid;
@@ -682,7 +660,7 @@ em { color: var(--warm-earth); font-style: normal; }
   .menu-btn[aria-expanded="true"] .menu-bars span:nth-child(2) { opacity: 0; }
   .menu-btn[aria-expanded="true"] .menu-bars span:nth-child(3) { top: 7px; transform: rotate(-45deg); }
 
-  /* featured collapses to content over a dimmed diagram */
+  /* Small-screen featured layout. */
   .featured { display: block; margin-bottom: 70px; }
   .featured-visual {
     position: absolute; inset: 0;
@@ -782,19 +760,6 @@ body {
   border-color: rgba(204, 92, 50, 0.38);
   box-shadow: 0 24px 55px rgba(74, 47, 24, 0.14);
 }
-.dg-cell rect { fill: #fffaf2; stroke: #d9c9b5; }
-.dg-cell .dg-cell-hot { fill: rgba(204, 92, 50, 0.12); stroke: #cc5c32; }
-.dg-cell .dg-cell-dut { fill: rgba(204, 92, 50, 0.08); stroke: #cc5c32; }
-.dg-mesh rect { fill: #fffaf2; stroke: #d9c9b5; }
-.dg-arrow line { stroke: #8a7866; }
-.dg-arrow .dg-dashed, .dg-out line { stroke: #cc5c32; }
-.dg-faint .dg-label, .dg-label, .dg-blocktext .dg-dut, .dg-mac text,
-.dg-accum, .dg-badge-num { fill: #cc5c32; }
-.dg-blocktext text { fill: #51483d; }
-.dg-blocktext .dg-sub, .dg-sub, .dg-buslabel, .dg-badge-sub { fill: #756e63; }
-.dg-bus { fill: #e9e1d4; stroke: #cbbba7; }
-.dg-badge rect { fill: #fffaf2; stroke: #cc5c32; }
-
 .projects-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 22px;
@@ -806,49 +771,6 @@ body {
   border-radius: 20px;
   background: rgba(255, 253, 248, 0.94);
   box-shadow: 0 12px 32px rgba(74, 47, 24, 0.07);
-}
-.project-card::before {
-  display: block;
-  content: '';
-  height: 148px;
-  flex: 0 0 148px;
-  border-bottom: 1px solid rgba(91, 64, 40, 0.1);
-  background-color: #efe2d1;
-  background-image:
-    radial-gradient(circle at 72% 30%, rgba(255, 252, 244, 0.9) 0 8%, transparent 8.5%),
-    radial-gradient(circle at 72% 30%, rgba(204, 92, 50, 0.18) 0 17%, transparent 17.5%),
-    linear-gradient(135deg, transparent 0 48%, rgba(127, 95, 67, 0.12) 48.2% 48.7%, transparent 49%),
-    linear-gradient(25deg, transparent 0 53%, rgba(127, 95, 67, 0.13) 53.2% 53.7%, transparent 54%),
-    repeating-linear-gradient(0deg, transparent 0 24px, rgba(127, 95, 67, 0.08) 24px 25px),
-    repeating-linear-gradient(90deg, transparent 0 24px, rgba(127, 95, 67, 0.08) 24px 25px),
-    linear-gradient(135deg, #f7ead9, #e9d7c3);
-}
-#verification .project-card::before {
-  background-image:
-    radial-gradient(circle at 25% 38%, #fffaf2 0 5%, transparent 5.5%),
-    radial-gradient(circle at 50% 62%, #fffaf2 0 5%, transparent 5.5%),
-    radial-gradient(circle at 76% 34%, #fffaf2 0 5%, transparent 5.5%),
-    linear-gradient(27deg, transparent 0 44%, rgba(204, 92, 50, 0.38) 44.4% 45%, transparent 45.4%),
-    linear-gradient(151deg, transparent 0 53%, rgba(204, 92, 50, 0.34) 53.4% 54%, transparent 54.4%),
-    repeating-linear-gradient(0deg, transparent 0 26px, rgba(127, 95, 67, 0.07) 26px 27px),
-    linear-gradient(135deg, #f2e4d8, #e6d5ca);
-}
-#codesign .project-card::before, #ai .project-card::before {
-  background-image:
-    repeating-linear-gradient(90deg, transparent 0 31px, rgba(127, 95, 67, 0.08) 31px 32px),
-    repeating-linear-gradient(0deg, transparent 0 31px, rgba(127, 95, 67, 0.08) 31px 32px),
-    radial-gradient(circle at 50% 50%, rgba(204, 92, 50, 0.2) 0 5%, transparent 5.5%),
-    radial-gradient(circle at 50% 50%, transparent 0 20%, rgba(204, 92, 50, 0.24) 20.3% 20.8%, transparent 21.1%),
-    linear-gradient(135deg, #f3dfc9, #ead2bb);
-}
-#comparch .project-card::before {
-  background-image:
-    linear-gradient(90deg, transparent 0 18%, rgba(204, 92, 50, 0.33) 18.3% 18.8%, transparent 19.1% 48%, rgba(127, 95, 67, 0.25) 48.3% 48.8%, transparent 49.1%),
-    linear-gradient(0deg, transparent 0 30%, rgba(127, 95, 67, 0.24) 30.3% 30.8%, transparent 31.1% 66%, rgba(127, 95, 67, 0.2) 66.3% 66.8%, transparent 67.1%),
-    radial-gradient(circle at 18% 30%, #fffaf2 0 5%, transparent 5.5%),
-    radial-gradient(circle at 49% 66%, #fffaf2 0 5%, transparent 5.5%),
-    radial-gradient(circle at 81% 30%, #fffaf2 0 5%, transparent 5.5%),
-    linear-gradient(135deg, #e9ded0, #f4e5d1);
 }
 .card-top {
   margin: 0;
@@ -896,95 +818,61 @@ body {
 
 
 
-/* Project illustrations */
-.project-card-illustrated::before { display: none; }
-
+/* Project models and their independently moving backgrounds. */
 .project-art {
   --card-drift: 1;
+  --card-ambient: #684633;
   position: relative;
   flex: none;
   height: clamp(182px, 22vw, 236px);
   margin: 0;
-  border-bottom: 1px solid #e9ded0;
+  border-bottom: 1px solid #463429;
+  background: #181411;
 }
 
 .project-card:nth-child(even) .project-art { --card-drift: -1; }
+#verification .project-art { --card-ambient: #38585f; }
+#codesign .project-art { --card-ambient: #655835; }
+#comparch .project-art { --card-ambient: #5d465a; }
+#ai .project-art { --card-ambient: #3e5472; }
+#aisystems .project-art { --card-ambient: #375a57; }
 
 .project-preview {
-  --picture-accent: #ad4b23;
-  --picture-wash: #eac5a1;
-  --picture-perspective: 620px;
-  perspective: var(--picture-perspective);
+  perspective: 640px;
   overflow: hidden;
   overflow: clip;
   isolation: isolate;
-  background: linear-gradient(150deg, #fffbf4, var(--picture-wash));
 }
 
-#verification .project-preview { --picture-accent: #946019; --picture-wash: #e2ccaa; }
-#codesign .project-preview { --picture-accent: #a34d31; --picture-wash: #e8c4b2; }
-#comparch .project-preview { --picture-accent: #82583b; --picture-wash: #d8c9ae; }
-#ai .project-preview { --picture-accent: #926424; --picture-wash: #ebd6a2; }
-#aisystems .project-preview { --picture-accent: #93522c; --picture-wash: #e6c9aa; }
-
-.project-preview::before {
+.project-art::before {
   content: '';
   position: absolute;
-  inset: -9%;
+  inset: -13%;
   z-index: -1;
   background:
-    radial-gradient(ellipse at 50% 20%, #fff8e8 0%, transparent 70%),
-    radial-gradient(circle, rgba(109, 67, 38, .26) 1px, transparent 1.5px) 0 0 / 14px 14px;
+    radial-gradient(ellipse at 55% 45%, var(--card-ambient), transparent 69%),
+    linear-gradient(90deg, #ffe1c41a 1px, transparent 1px) center / 26px 26px,
+    linear-gradient(#ffe1c41a 1px, transparent 1px) center / 26px 26px;
   pointer-events: none;
 }
 
-.project-picture {
-  position: relative;
-  display: grid;
-  place-items: center;
-  color: var(--picture-accent);
-  transform-style: preserve-3d;
-}
-
-.project-picture::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 6% 4%;
-  border: 1px solid rgba(123, 78, 44, .19);
-  border-radius: 12px;
-  background:
-    linear-gradient(90deg, transparent 13%, rgba(139, 85, 47, .12) 13% 13.5%, transparent 13.5% 86.5%, rgba(139, 85, 47, .12) 86.5% 87%, transparent 87%),
-    linear-gradient(145deg, #fffaf1, #f5e5d0);
-  box-shadow: 0 14px 25px -12px rgba(95, 47, 17, .47), inset 0 0 0 5px rgba(255, 255, 255, .28);
-  transform: translateZ(-13px);
-}
+.project-picture { position: relative; }
 
 .project-art .project-picture {
   position: absolute;
-  inset: 12% 0;
-  width: min(86%, 290px);
+  inset: 8% 0;
+  width: min(94%, 324px);
   margin-inline: auto;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
-.project-picture > svg {
+.portfolio-model {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: auto;
-  transform: translateZ(20px);
-  filter: drop-shadow(0 4px 5px rgba(102, 62, 32, .14));
-}
-
-.project-art .project-picture > svg {
-  width: 85%;
   height: 100%;
-  min-height: 0;
+  pointer-events: none;
 }
-
-.project-art text { font-family: var(--font-sans); }
-.project-art .art-label { font-size: 11px; font-weight: 700; letter-spacing: .7px; }
-.project-art .art-tiny { font-size: 9px; font-weight: 700; letter-spacing: .5px; }
 
 @media (prefers-reduced-motion: no-preference) {
   html:not(.project-motion-paused) .project-art.project-preview-visible {
@@ -1057,18 +945,6 @@ body { background:#f7f3eb; color:#6b4e3a; }
   background:#fffaf3; box-shadow:0 8px 24px rgba(91,53,35,.06);
 }
 .featured-visual:hover { border-color:#df7535; box-shadow:0 12px 28px rgba(91,53,35,.1); }
-.dg-cell rect, .dg-mesh rect { fill:#fffaf3; stroke:#d8c8b7; }
-.dg-cell .dg-cell-hot { fill:rgba(223,117,53,.1); stroke:#df7535; }
-.dg-cell .dg-cell-dut { fill:rgba(244,199,94,.22); stroke:#df7535; }
-.dg-arrow line { stroke:#806852; }
-.dg-arrow .dg-dashed { stroke:#df7535; }
-.dg-out line, .dg-mac text, .dg-accum { stroke:#df7535; fill:#df7535; }
-.dg-faint .dg-label, .dg-label, .dg-blocktext .dg-dut, .dg-badge-num { fill:#df7535; }
-.dg-blocktext text { fill:#5f4633; }
-.dg-blocktext .dg-sub, .dg-sub, .dg-buslabel, .dg-badge-sub { fill:#806852; }
-.dg-bus { fill:#f8f2e9; stroke:#d8c8b7; }
-.dg-badge rect { fill:#fffaf3; stroke:#df7535; }
-
 .projects-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:20px; }
 .project-card {
   border:1px solid #e9ded0; border-radius:12px; background:#fffaf3;
@@ -1277,162 +1153,6 @@ body { background:#f7f3eb; color:#6b4e3a; }
     border-color: #9d421f;
     background: #f6e7d7;
   }
-}
-
-/* The featured diagrams keep their base wires and show live signals on top. */
-.featured-visual .featured-signal { display: none; }
-
-@media (prefers-reduced-motion: no-preference) {
-  html:not(.project-motion-paused) .featured-visual.project-preview-visible {
-    --featured-time: calc(-1 * var(--picture-progress) * var(--featured-cycle, 5s));
-  }
-
-  html:not(.project-motion-paused) .featured-visual.project-preview-visible .featured-signal {
-    display: inline;
-    fill: none;
-    stroke: #ad4b23;
-    stroke-width: 5px;
-    stroke-linecap: round;
-    stroke-dasharray: 12 88;
-    animation: featured-signal var(--featured-cycle, 5s) linear calc(var(--featured-time) + var(--signal-delay, 0s)) infinite paused;
-    opacity: 0;
-  }
-
-  html:not(.project-motion-paused) .featured-visual.project-preview-visible :is(.dg-cell, .dg-badge) > rect {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: featured-block-lift var(--featured-cycle, 5s) ease-in-out calc(var(--featured-time) + var(--block-delay, 0s)) infinite paused;
-  }
-
-  /* The scoreboard grants a ready warp, then the arbiter issues it. */
-  #rtl .featured-visual { --featured-cycle: 5.5s; }
-  #rtl .featured-visual .dg-cell > rect:nth-child(1) { --block-delay: 0s; }
-  #rtl .featured-visual .dg-cell > rect:nth-child(2) { --block-delay: .15s; }
-  #rtl .featured-visual .dg-cell > rect:nth-child(3) { --block-delay: 1.55s; }
-  #rtl .featured-visual .dg-cell > rect:nth-child(4) { --block-delay: 2.3s; }
-  #rtl .featured-visual .dg-cell > .dg-cell-dut { --block-delay: .9s; }
-
-  /* Stimulus advances through the UVM environment and feeds back. */
-  #verification .featured-visual { --featured-cycle: 5.2s; }
-  #verification .featured-visual .dg-cell > rect:nth-child(2) { --block-delay: .83s; }
-  #verification .featured-visual .dg-cell > rect:nth-child(3) { --block-delay: 1.66s; }
-  #verification .featured-visual .dg-cell > rect:nth-child(4) { --block-delay: 2.49s; }
-  #verification .featured-visual .dg-cell > rect:nth-child(5) { --block-delay: 3.32s; }
-  #verification .featured-visual .dg-cell > rect:nth-child(6) { --block-delay: 4.15s; }
-
-  /* Follow one command from the CPU to the accelerator and through DMA. */
-  #codesign .featured-visual { --featured-cycle: 5s; }
-  #codesign .featured-visual .dg-cell > rect:nth-child(2) { --block-delay: 1.3s; }
-  #codesign .featured-visual .dg-cell > rect:nth-child(3),
-  #codesign .featured-visual .dg-badge > rect { --block-delay: 2.9s; }
-
-  /* Inspect different reorder-buffer slots as work completes and retires. */
-  #comparch .featured-visual { --featured-cycle: 4.8s; }
-  #comparch .featured-visual .dg-cell > rect:nth-child(1) { --block-delay: 3.7s; }
-  #comparch .featured-visual .dg-cell > rect:nth-child(2) { --block-delay: 3.45s; }
-  #comparch .featured-visual .dg-cell > rect:nth-child(3) { --block-delay: 3.05s; }
-  #comparch .featured-visual .dg-cell > rect:nth-child(4) { --block-delay: 2.25s; }
-  #comparch .featured-visual .dg-cell > rect:nth-child(5) { --block-delay: 1.35s; }
-  #comparch .featured-visual .dg-cell > rect:nth-child(6) { --block-delay: 1.85s; }
-  #comparch .featured-visual .dg-cell > rect:nth-child(7) { --block-delay: .6s; }
-  #comparch .featured-visual .dg-cell > rect:nth-child(8) { --block-delay: .15s; }
-
-  /* The processing elements light up along each diagonal of the array. */
-  #ai .featured-visual { --featured-cycle: 2.85s; }
-  #ai .featured-visual .dg-mesh > rect:nth-child(1) { --block-delay: .35s; }
-  #ai .featured-visual .dg-mesh > rect:is(:nth-child(2), :nth-child(4)) { --block-delay: .69s; }
-  #ai .featured-visual .dg-mesh > rect:is(:nth-child(3), :nth-child(5), :nth-child(7)) { --block-delay: 1.03s; }
-  #ai .featured-visual .dg-mesh > rect:is(:nth-child(6), :nth-child(8)) { --block-delay: 1.37s; }
-  #ai .featured-visual .dg-mesh > rect:nth-child(9) { --block-delay: 1.71s; }
-  #ai .featured-visual .dg-badge > rect { --block-delay: 1.99s; }
-}
-
-@keyframes featured-signal {
-  0% { opacity: 0; stroke-dashoffset: 12; }
-  3%, 13% { opacity: 1; }
-  18%, 100% { opacity: 0; stroke-dashoffset: -97; }
-}
-
-@keyframes featured-block-lift {
-  0%, 26%, 100% { transform: translateY(0) scale(1); }
-  10% {
-    transform: translateY(-5px) scale(1.06);
-    fill: #f3c5a3;
-    stroke: #ad4b23;
-    filter: drop-shadow(0 5px 3px rgba(119, 64, 34, .2));
-  }
-}
-
-/* Scrub each diagram detail along with its foreground picture. */
-.art-motion {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.art-tile { --art-cycle: art-tile-float; }
-.art-beacon { --art-cycle: art-beacon-pulse; }
-.art-tray { --art-cycle: art-tray-slide; }
-.art-bit { --art-cycle: art-bit-turn; }
-.art-wave { --art-cycle: art-wave-shift; }
-.art-bid,
-.art-ask { --art-cycle: art-book-depth; }
-.art-bid { transform-origin: right center; }
-.art-ask { transform-origin: left center; }
-.art-bar {
-  --art-cycle: art-bar-rise;
-  transform-origin: center bottom;
-}
-.art-trace {
-  --art-cycle: art-signal-travel;
-  --art-ease: linear;
-  opacity: 0;
-  stroke-dasharray: 11 39;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  html:not(.project-motion-paused) .project-preview-visible .art-motion {
-    --art-time: calc(var(--art-delay) - var(--picture-progress) * var(--art-period));
-    animation: var(--art-cycle) var(--art-period) var(--art-ease, ease-in-out) var(--art-time) infinite paused;
-  }
-}
-
-@keyframes art-tile-float {
-  0%, 100% { transform: perspective(90px) rotateX(5deg) rotateY(-8deg); }
-  35% { transform: perspective(90px) translateY(-12px) rotateX(-22deg) rotateY(19deg) scale(1.08); }
-  70% { transform: perspective(90px) translateY(-4px) rotateX(10deg) rotateY(-5deg); }
-}
-@keyframes art-beacon-pulse {
-  0%, 100% { transform: scale(.9); opacity: .76; }
-  40% { transform: scale(1.25); opacity: 1; }
-  70% { transform: scale(1); opacity: .88; }
-}
-@keyframes art-tray-slide {
-  0%, 100% { transform: perspective(180px) translateX(-1px) rotateY(-3deg); }
-  38% { transform: perspective(180px) translate(7px, -4px) rotateY(9deg); }
-  75% { transform: perspective(180px) translate(2px, -1px) rotateY(3deg); }
-}
-@keyframes art-bit-turn {
-  0%, 100% { transform: perspective(65px) rotateX(0); }
-  38% { transform: perspective(65px) translateY(-6px) rotateX(55deg); }
-  70% { transform: perspective(65px) rotateX(-22deg); }
-}
-@keyframes art-wave-shift {
-  0%, 100% { transform: scaleY(.86); }
-  45% { transform: scaleY(1.17); }
-  72% { transform: scaleY(.96); }
-}
-@keyframes art-book-depth {
-  0%, 100% { transform: scaleX(.8); }
-  37% { transform: scaleX(1.19); }
-  70% { transform: scaleX(.94); }
-}
-@keyframes art-bar-rise {
-  0%, 100% { transform: scaleY(.7); }
-  42% { transform: scaleY(1.14); }
-  75% { transform: scaleY(.85); }
-}
-@keyframes art-signal-travel {
-  from { opacity: .88; stroke-dashoffset: 100; }
-  to { opacity: .88; stroke-dashoffset: 0; }
 }
 
 /* Keep project controls within thumb reach on narrow screens. */
