@@ -901,8 +901,6 @@ body {
 
 .project-art {
   position: relative;
-  display: grid;
-  place-items: center;
   flex: none;
   height: clamp(164px, 19vw, 208px);
   margin: 0;
@@ -961,8 +959,10 @@ body {
 }
 
 .project-art .project-picture {
+  position: absolute;
+  inset: 10% 0;
   width: min(86%, 262px);
-  height: 80%;
+  margin-inline: auto;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
