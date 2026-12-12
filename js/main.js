@@ -11,81 +11,102 @@
   var mobileMenu = document.getElementById('mobile-menu');
   var scrim = document.getElementById('menu-scrim');
   var body = document.body;
+  var pageRoot = document.documentElement;
+  var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   /* ---------------------------------------------------------------
-     1) Scroll-aware header: shrink on scroll, hide on scroll-down,
-        reveal on scroll-up.
+     1) Scroll-aware header and reading progress.
   --------------------------------------------------------------- */
-  var lastY = window.pageYOffset;
-  var ticking = false;
-  var HIDE_AFTER = 200; // px before hide-on-scroll kicks in
+  if (header) {
+    var lastY = Math.max(0, window.scrollY);
+    var headerFrame = null;
 
-  function onScroll() {
-    var y = window.pageYOffset;
+    function updateHeader() {
+      headerFrame = null;
+      var y = Math.max(0, window.scrollY);
+      var travel = pageRoot.scrollHeight - pageRoot.clientHeight;
+      var progress = travel > 0 ? Math.min(1, y / travel) : 0;
 
-    if (y > 50) header.classList.add('scrolled');
-    else header.classList.remove('scrolled');
-
-    if (!body.classList.contains('menu-open')) {
-      if (y > lastY && y > HIDE_AFTER) {
-        header.classList.add('nav-hidden');   // scrolling down
-      } else {
-        header.classList.remove('nav-hidden'); // scrolling up
+      header.style.setProperty('--reading-progress', progress.toFixed(4));
+      header.classList.toggle('scrolled', y > 50);
+      if (y <= 200 || reducedMotion.matches || body.classList.contains('menu-open')) {
+        header.classList.remove('nav-hidden');
+      } else if (y !== lastY) {
+        header.classList.toggle('nav-hidden', y > lastY);
       }
+      lastY = y;
     }
-    lastY = y;
-    ticking = false;
-  }
 
-  window.addEventListener('scroll', function () {
-    if (!ticking) {
-      window.requestAnimationFrame(onScroll);
-      ticking = true;
+    function scheduleHeader() {
+      if (headerFrame === null) headerFrame = window.requestAnimationFrame(updateHeader);
     }
-  }, { passive: true });
-  onScroll(); // set initial state
+
+    window.addEventListener('scroll', scheduleHeader, { passive: true });
+    window.addEventListener('resize', scheduleHeader);
+    window.addEventListener('pageshow', scheduleHeader);
+    if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', scheduleHeader);
+    else if (reducedMotion.addListener) reducedMotion.addListener(scheduleHeader);
+    if ('ResizeObserver' in window) new ResizeObserver(scheduleHeader).observe(body);
+    updateHeader();
+  }
 
   /* ---------------------------------------------------------------
-     2) Reveal-on-scroll via IntersectionObserver.
+     2) Stagger the hero and reveal sections and individual cards.
   --------------------------------------------------------------- */
-  var revealEls = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
-
-  if ('IntersectionObserver' in window && revealEls.length) {
-    var io = new IntersectionObserver(function (entries, obs) {
+  if ('IntersectionObserver' in window) {
+    var revealObserver = new IntersectionObserver(function (entries) {
+      var cardCounts = new Map();
       entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('revealed');
-          obs.unobserve(entry.target);
+        var item = entry.target;
+        if (!entry.isIntersecting || item.hidden || !item.classList.contains('reveal-pending')) return;
+
+        var delay = '';
+        if (item.classList.contains('project-card')) {
+          var grid = item.parentElement;
+          var count = cardCounts.get(grid) || 0;
+          delay = Math.min(count, 2) * 55 + 'ms';
+          cardCounts.set(grid, count + 1);
         }
+        showReveal(item, !reducedMotion.matches && !item.contains(document.activeElement), delay);
       });
-      // A ratio threshold is a trap here: the single-column project grids
-      // are ~10000px tall on a phone, so 12% of them never fits in an
-      // 800px viewport and they would stay at opacity 0 forever. Trigger
-      // on first pixel instead, pulled up a little so the fade still
-      // reads as "on scroll" rather than "already there".
-    }, { threshold: 0, rootMargin: '0px 0px -10% 0px' });
-
-    revealEls.forEach(function (el) { io.observe(el); });
-
-    // Belt and braces: nothing on this page may stay invisible. If the
-    // observer never fires for something already on screen (layout shift
-    // during font/image load, or a grid so tall its top scrolled past
-    // before observation began), reveal it once the page has settled.
-    window.addEventListener('load', function () {
-      setTimeout(function () {
-        revealEls.forEach(function (el) {
-          if (el.classList.contains('revealed')) return;
-          var r = el.getBoundingClientRect();
-          if (r.top < window.innerHeight && r.bottom > 0) {
-            el.classList.add('revealed');
-          }
-        });
-      }, 300);
     });
-  } else {
-    // No IO support — just show everything.
-    revealEls.forEach(function (el) { el.classList.add('revealed'); });
+
+    function showReveal(item, animate, delay) {
+      revealObserver.unobserve(item);
+      item.classList.remove('reveal-pending', 'reveal-in');
+      if (!animate) return;
+
+      if (delay) item.style.setProperty('--reveal-delay', delay);
+      item.classList.add('reveal-in');
+    }
+
+    function revealHashTarget() {
+      var id;
+      try { id = decodeURIComponent(window.location.hash.slice(1)); } catch (_) { return; }
+      var target = document.getElementById(id);
+      if (!target) return;
+      var item = target.closest('.reveal-pending, .reveal-in') || target.querySelector('.numbered-heading.reveal-pending');
+      if (item) showReveal(item, false);
+    }
+
+    document.querySelectorAll('.reveal:not(.projects-grid), .projects-grid .project-card').forEach(function (item) {
+      item.classList.add('reveal-pending');
+      revealObserver.observe(item);
+    });
+
+    document.addEventListener('focusin', function (event) {
+      var item = event.target.closest('.reveal-pending, .reveal-in');
+      if (item) showReveal(item, false);
+    });
+    function finishReveal(event) {
+      if (event.animationName === 'portfolio-reveal') event.target.classList.remove('reveal-in');
+    }
+    document.addEventListener('animationend', finishReveal);
+    document.addEventListener('animationcancel', finishReveal);
+    window.addEventListener('hashchange', revealHashTarget);
+    revealHashTarget();
   }
+  pageRoot.classList.add('js');
 
   /* ---------------------------------------------------------------
      2b) Illustrate every project with a layered preview.
@@ -521,227 +542,55 @@
   }
 
   var projectMotionQuery = window.matchMedia('(prefers-reduced-motion: no-preference)');
+  var visiblePreviews = new Set();
+  var featuredScenes = new Map();
+  var pictureFrame = 0;
+  var motionPaused = false;
 
-  function steerModel(stage, target, model) {
-    var startX = null;
-    var restingYaw = 0;
-    var yaw = 0;
-    var frame = 0;
-    var pointerX = 0;
-    var pointerY = 0;
-    var steering = false;
-    var touch = null;
-    var suppressTouchClick = false;
-    var dragThreshold = 8;
+  function updatePictures() {
+    pictureFrame = 0;
+    if (!projectMotionQuery.matches || motionPaused) return;
 
-    function motionEnabled() {
-      return projectMotionQuery.matches &&
-        !document.documentElement.classList.contains('project-motion-paused');
-    }
-
-    function insideStage(x, y, bounds) {
-      return bounds.width && bounds.height &&
-        x >= bounds.left && x <= bounds.right &&
-        y >= bounds.top && y <= bounds.bottom;
-    }
-
-    function turn(deltaYaw, pitch) {
-      if (!steering) {
-        steering = true;
-        stage.classList.add('project-preview-steering');
-      }
-      yaw = restingYaw + deltaYaw;
-      model.style.setProperty('--model-pointer-yaw', yaw + 'deg');
-      model.style.setProperty('--model-pointer-pitch', pitch + 'deg');
-    }
-
-    function endSteering() {
-      if (frame) {
-        window.cancelAnimationFrame(frame);
-        frame = 0;
-      }
-      startX = null;
-      if (!steering) return;
-
-      // Keep the last heading when the automatic turn resumes.
-      restingYaw = yaw;
-      steering = false;
-      stage.classList.remove('project-preview-steering');
-      model.style.removeProperty('--model-pointer-pitch');
-    }
-
-    function turnFromDrag(drag, x, y) {
-      var pitch = (drag.y - y) * 33 / drag.height;
-      turn((x - drag.x) * 360 / drag.width, Math.max(-25, Math.min(25, pitch)));
-    }
-
-    function finishTouch(release) {
-      var drag = touch;
-      touch = null;
-      if (!drag || !drag.active) return;
-
-      if (release && motionEnabled()) turnFromDrag(drag, release.clientX, release.clientY);
-      endSteering();
-      stage.classList.remove('project-preview-dragging');
-      if (target.hasPointerCapture && target.hasPointerCapture(drag.id)) {
-        target.releasePointerCapture(drag.id);
-      }
-    }
-
-    function updateSteering() {
-      frame = 0;
-      if (touch && touch.active) {
-        if (motionEnabled()) turnFromDrag(touch, pointerX, pointerY);
-        else finishTouch();
-        return;
-      }
-
-      var bounds = stage.getBoundingClientRect();
-      if (!motionEnabled() || !insideStage(pointerX, pointerY, bounds)) {
-        endSteering();
-        return;
-      }
-
-      var x = (pointerX - bounds.left) / bounds.width;
-      var y = (pointerY - bounds.top) / bounds.height;
-      if (startX === null) startX = x;
-      turn((x - startX) * 360, (.5 - y) * 33);
-    }
-
-    function queueTurn(event) {
-      pointerX = event.clientX;
-      pointerY = event.clientY;
-      if (!frame) frame = window.requestAnimationFrame(updateSteering);
-    }
-
-    // The stretched card link is above the illustration, so the card owns
-    // touch actions. A short horizontal threshold separates a drag from a tap.
-    if ('PointerEvent' in window) target.classList.add('project-touch-target');
-    target.addEventListener('pointerdown', function (event) {
-      if (!event.isPrimary) {
-        if (event.pointerType === 'touch' && touch) finishTouch();
-        return;
-      }
-
-      suppressTouchClick = false;
-      if (event.pointerType !== 'touch' || !motionEnabled()) return;
-      var bounds = stage.getBoundingClientRect();
-      if (!insideStage(event.clientX, event.clientY, bounds)) return;
-
-      endSteering();
-      touch = {
-        id: event.pointerId,
-        x: event.clientX,
-        y: event.clientY,
-        width: bounds.width,
-        height: bounds.height,
-        active: false
-      };
-    }, { passive: true });
-
-    target.addEventListener('pointermove', function (event) {
-      if (event.pointerType === 'touch') {
-        if (!touch || touch.id !== event.pointerId) return;
-        if (!motionEnabled()) {
-          finishTouch();
-          return;
-        }
-        if (!touch.active) {
-          var dx = Math.abs(event.clientX - touch.x);
-          var dy = Math.abs(event.clientY - touch.y);
-          if (dy >= dragThreshold && dy >= dx) {
-            touch = null;
-            return;
-          }
-          if (dx < dragThreshold) return;
-          touch.active = true;
-          suppressTouchClick = true;
-          stage.classList.add('project-preview-dragging');
-          if (target.setPointerCapture) target.setPointerCapture(event.pointerId);
-        }
-        queueTurn(event);
-        return;
-      }
-
-      if (touch || (event.pointerType !== 'mouse' && !(event.pointerType === 'pen' && !event.buttons))) return;
-      queueTurn(event);
-    }, { passive: true });
-
-    target.addEventListener('pointerup', function (event) {
-      if (touch && touch.id === event.pointerId) finishTouch(event);
+    var viewport = window.innerHeight;
+    var poses = [];
+    // Read all the bounds before writing styles. Only on-screen art needs a pose.
+    visiblePreviews.forEach(function (stage) {
+      var bounds = (featuredScenes.get(stage) || stage).getBoundingClientRect();
+      var progress = (viewport - bounds.top) / (viewport + bounds.height);
+      poses.push([stage, Math.max(0, Math.min(1, progress)).toFixed(3)]);
     });
-    target.addEventListener('pointercancel', function (event) {
-      if (touch && touch.id === event.pointerId) finishTouch();
-      else if (event.pointerType !== 'touch') endSteering();
+    poses.forEach(function (pose) {
+      pose[0].style.setProperty('--picture-progress', pose[1]);
+      pose[0].classList.add('project-preview-visible');
     });
-    target.addEventListener('lostpointercapture', function (event) {
-      // A link can lose implicit touch capture when the card takes over.
-      if (event.target === target && touch && touch.id === event.pointerId) finishTouch();
-    });
-    target.addEventListener('pointerleave', function (event) {
-      if (event.pointerType !== 'touch' && !touch) endSteering();
-    });
-    target.addEventListener('click', function (event) {
-      if (!suppressTouchClick || event.detail === 0) return;
-      suppressTouchClick = false;
-      event.preventDefault();
-    }, true);
   }
 
-  function addModel(stage, target, diagram, seed, title, tags) {
-    var model = document.createElement('div');
-    model.className = 'project-model';
-    model.style.setProperty('--model-cycle', (11 + (seed % 11) * .45) + 's');
-    model.style.setProperty('--model-phase', -(seed % 8) / 5 + 's');
-    if (seed % 2) model.style.setProperty('--model-direction', 'reverse');
-
-    var rotor = document.createElement('div');
-    rotor.className = 'project-model-rotor';
-
-    var front = document.createElement('div');
-    front.className = 'project-model-face project-model-front';
-    front.appendChild(diagram);
-    rotor.appendChild(front);
-
-    var back = document.createElement('div');
-    back.className = 'project-model-face project-model-back';
-    if (tags.length) {
-      var tag = document.createElement('span');
-      tag.className = 'project-model-back-tag';
-      tag.textContent = tags.slice(0, 2).join(' / ');
-      back.appendChild(tag);
+  function queuePictureUpdate() {
+    if (!pictureFrame && visiblePreviews.size && projectMotionQuery.matches && !motionPaused) {
+      pictureFrame = window.requestAnimationFrame(updatePictures);
     }
-    var name = document.createElement('span');
-    name.className = 'project-model-back-name';
-    name.textContent = title;
-    back.appendChild(name);
-    rotor.appendChild(back);
-
-    ['top', 'right', 'bottom', 'left'].forEach(function (side) {
-      var edge = document.createElement('span');
-      edge.className = 'project-model-edge project-model-edge-' + side;
-      rotor.appendChild(edge);
-    });
-
-    model.appendChild(rotor);
-    stage.appendChild(model);
-    stage.classList.add('project-preview');
-    steerModel(stage, target, model);
   }
 
   var previewObserver = 'IntersectionObserver' in window
     ? new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
-        entry.target.classList.toggle('project-preview-visible', entry.isIntersecting);
+        var stage = entry.target;
+        if (entry.isIntersecting) {
+          visiblePreviews.add(stage);
+        } else {
+          visiblePreviews.delete(stage);
+          stage.classList.remove('project-preview-visible');
+        }
       });
+      queuePictureUpdate();
     })
     : null;
 
-  // All subject rails control the same preference. Offscreen previews pause
-  // at their current pose and pick up when they come back into view.
   if (previewObserver) {
+    window.addEventListener('scroll', queuePictureUpdate, { passive: true });
+    window.addEventListener('resize', queuePictureUpdate, { passive: true });
+
     var motionPreference = 'portfolio-project-motion';
-    var motionPaused = false;
     try {
       motionPaused = window.localStorage.getItem(motionPreference) === 'paused';
     } catch (_) {
@@ -770,9 +619,23 @@
       motionButtons.forEach(function (button) {
         button.textContent = motionPaused ? 'Resume animations' : 'Pause animations';
       });
+      queuePictureUpdate();
     }
 
+    document.documentElement.classList.add('project-scroll-ready');
+    if (projectMotionQuery.addEventListener) projectMotionQuery.addEventListener('change', queuePictureUpdate);
+    else if (projectMotionQuery.addListener) projectMotionQuery.addListener(queuePictureUpdate);
     applyMotionPreference();
+  }
+
+  function addPicture(stage, diagram, scene) {
+    var picture = document.createElement('div');
+    picture.className = 'project-picture';
+    picture.appendChild(diagram);
+    stage.appendChild(picture);
+    stage.classList.add('project-preview');
+    if (scene) featuredScenes.set(stage, scene);
+    if (previewObserver) previewObserver.observe(stage);
   }
 
   function addProjectArt(card, sectionId) {
@@ -792,13 +655,13 @@
     figure.className = 'project-art';
     figure.setAttribute('aria-hidden', 'true');
     var diagram = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    diagram.setAttribute('viewBox', '388 49 188 211');
+    diagram.setAttribute('viewBox', '388 48 188 199');
     diagram.setAttribute('focusable', 'false');
-    seed = seed >>> 0;
-    diagram.innerHTML = projectArtMarkup(seed, title, tags);
-    addModel(figure, card, diagram, seed, title, tags);
+    // Titles and tags select hard-coded motifs and are never inserted into the markup.
+    diagram.innerHTML = projectArtMarkup(seed >>> 0, title, tags);
+    addPicture(figure, diagram);
     card.insertBefore(figure, card.firstChild);
-    if (previewObserver) previewObserver.observe(figure);
+    card.classList.add('project-card-illustrated');
   }
 
   Array.prototype.forEach.call(document.querySelectorAll('.projects-grid .project-card'), function (card) {
@@ -806,27 +669,9 @@
     addProjectArt(card, section ? section.id : 'rtl');
   });
 
-  Array.prototype.forEach.call(document.querySelectorAll('.featured-visual'), function (stage, index) {
+  Array.prototype.forEach.call(document.querySelectorAll('.featured-visual'), function (stage) {
     var diagram = stage.querySelector('.diagram');
-    var featured = stage.closest('.featured');
-    var heading = featured && featured.querySelector('.featured-title');
-    if (!diagram || !heading) return;
-    var tags = Array.prototype.map.call(featured.querySelectorAll('.tech-list li'), function (tag) {
-      return tag.textContent.trim();
-    });
-    addModel(stage, stage, diagram, (index + 1) * 17, heading.textContent.trim(), tags);
-    if (previewObserver) previewObserver.observe(stage);
-  });
-
-  // Introduce touch steering on the first preview of each project section.
-  Array.prototype.forEach.call(document.querySelectorAll('.project-layout'), function (layout) {
-    var stage = layout.querySelector('.project-preview');
-    if (!stage) return;
-
-    var hint = document.createElement('span');
-    hint.className = 'project-drag-hint';
-    hint.textContent = 'Drag to rotate';
-    stage.appendChild(hint);
+    if (diagram) addPicture(stage, diagram, stage.closest('.featured'));
   });
 
   /* ---------------------------------------------------------------
