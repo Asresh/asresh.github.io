@@ -543,9 +543,13 @@
 
   var projectMotionQuery = window.matchMedia('(prefers-reduced-motion: no-preference)');
   var visiblePreviews = new Set();
-  var featuredScenes = new Map();
+  var pinnedScenes = new Map();
   var pictureFrame = 0;
   var motionPaused = false;
+
+  function scrollProgress(position, distance) {
+    return Math.max(0, Math.min(1, position / distance)).toFixed(3);
+  }
 
   function updatePictures() {
     pictureFrame = 0;
@@ -553,15 +557,28 @@
 
     var viewport = window.innerHeight;
     var poses = [];
-    // Read all the bounds before writing styles. Only on-screen art needs a pose.
+    // Read bounds together and only update the artwork that is on screen.
     visiblePreviews.forEach(function (stage) {
-      var bounds = (featuredScenes.get(stage) || stage).getBoundingClientRect();
-      var progress = (viewport - bounds.top) / (viewport + bounds.height);
-      poses.push([stage, Math.max(0, Math.min(1, progress)).toFixed(3)]);
+      var scene = pinnedScenes.get(stage);
+      var bounds = (scene ? scene.track : stage).getBoundingClientRect();
+      var progress = scrollProgress(viewport - bounds.top, viewport + bounds.height);
+      var pinnedProgress = '0';
+      if (scene) {
+        var frame = scene.frame.getBoundingClientRect();
+        var travel = bounds.height - frame.height;
+        if (travel > 0) pinnedProgress = scrollProgress(frame.top - bounds.top, travel);
+      }
+      poses.push({ stage: stage, progress: progress, scene: scene, pinnedProgress: pinnedProgress });
     });
     poses.forEach(function (pose) {
-      pose[0].style.setProperty('--picture-progress', pose[1]);
-      pose[0].classList.add('project-preview-visible');
+      if (pose.scene) {
+        pose.scene.track.style.setProperty(pose.scene.property, pose.pinnedProgress);
+        pose.scene.track.toggleAttribute('data-scene-caption', Number(pose.pinnedProgress) >= pose.scene.captionThreshold);
+      }
+      if (pose.stage.classList.contains('project-preview')) {
+        pose.stage.style.setProperty('--picture-progress', pose.progress);
+        pose.stage.classList.add('project-preview-visible');
+      }
     });
   }
 
@@ -589,6 +606,7 @@
   if (previewObserver) {
     window.addEventListener('scroll', queuePictureUpdate, { passive: true });
     window.addEventListener('resize', queuePictureUpdate, { passive: true });
+    window.addEventListener('pageshow', queuePictureUpdate);
 
     var motionPreference = 'portfolio-project-motion';
     try {
@@ -597,7 +615,7 @@
       // Keep the control usable when storage is unavailable.
     }
 
-    var motionButtons = Array.prototype.map.call(document.querySelectorAll('.project-subject'), function (subject) {
+    var motionButtons = Array.prototype.map.call(document.querySelectorAll('.project-subject, .showcase-controls'), function (subject) {
       var button = document.createElement('button');
       button.type = 'button';
       button.className = 'project-motion-toggle';
@@ -628,13 +646,12 @@
     applyMotionPreference();
   }
 
-  function addPicture(stage, diagram, scene) {
+  function addPicture(stage, diagram) {
     var picture = document.createElement('div');
     picture.className = 'project-picture';
     picture.appendChild(diagram);
     stage.appendChild(picture);
     stage.classList.add('project-preview');
-    if (scene) featuredScenes.set(stage, scene);
     if (previewObserver) previewObserver.observe(stage);
   }
 
@@ -671,8 +688,21 @@
 
   Array.prototype.forEach.call(document.querySelectorAll('.featured-visual'), function (stage) {
     var diagram = stage.querySelector('.diagram');
-    if (diagram) addPicture(stage, diagram, stage.closest('.featured'));
+    if (!diagram) return;
+    var track = stage.closest('.featured');
+    var frame = stage.closest('.featured-frame');
+    if (track && frame) {
+      pinnedScenes.set(stage, { track: track, frame: frame, property: '--featured-progress', captionThreshold: .61 });
+    }
+    addPicture(stage, diagram);
   });
+
+  var showcase = document.getElementById('build-showcase');
+  var showcaseFrame = showcase && showcase.querySelector('.showcase-stage');
+  if (previewObserver && showcaseFrame) {
+    pinnedScenes.set(showcaseFrame, { track: showcase, frame: showcaseFrame, property: '--showcase-progress', captionThreshold: .71 });
+    previewObserver.observe(showcaseFrame);
+  }
 
   /* ---------------------------------------------------------------
      2c) Collapse the long project grids.
