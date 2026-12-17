@@ -14,6 +14,11 @@
     uniform vec4 placement[5];
     uniform float opening[5];
     uniform vec2 inspection;
+    // Keep the shadow texels over the moving package as the camera descends.
+    vec3 shadowSpace(vec3 p) {
+      vec3 q=sun*(p-vec3(0.,center.y,0.));
+      return vec3(q.xy*mix(.123,.203,inspection.x),-q.z/22.);
+    }
     layout(location=7) in vec4 travel;
     layout(location=8) in vec3 angles;
     layout(location=9) in vec3 pivot;
@@ -21,8 +26,7 @@
     uniform bool depthOnly;
     vec4 project(vec3 p) {
       if (depthOnly) {
-        vec3 q=sun*p;
-        return vec4(q.xy*.1,-q.z/22.,1.);
+        return vec4(shadowSpace(p),1.);
       }
       vec3 q=camera*(p-center);
       float w=lens.z-q.z;
@@ -61,12 +65,13 @@
     layout(location=5) in vec4 surface;
     layout(location=6) in vec2 rotation;
     layout(location=10) in vec4 crop;
-    out vec3 P, N;
+    out vec3 P, N, materialPoint;
     out vec2 st;
     flat out vec4 paint, props;
     void main() {
       int group=int(origin.w);
       vec3 local=vertex*scale.xyz+(normal-vertex)*scale.w;
+      materialPoint=local+origin.xyz;
       mat2 turn=mat2(rotation.x,-rotation.y,rotation.y,rotation.x);
       st=.5+.5*local.xz/scale.xz;
       st=st*crop.xy+crop.zw;
@@ -91,6 +96,8 @@
     layout(location=1) in vec4 pigment;
     layout(location=2) in vec4 surface;
     layout(location=3) in vec3 motion;
+    layout(location=10) in float side;
+    out float flank;
     out vec3 P, N;
     out vec2 st;
     flat out vec4 paint, props;
@@ -99,6 +106,7 @@
       N=vec3(0.,1.,0.);
       P=assemble(xyz.xyz,int(surface.z),N);
       st=vec2(xyz.w/surface.w,surface.w);
+      flank=side;
       paint=pigment;
       props=surface;
       signal=motion;
@@ -109,7 +117,7 @@
   const material = `
     precision highp sampler2DShadow;
     uniform sampler2DShadow shadow;
-    uniform sampler2D logo, silicon, noiseMap;
+    uniform sampler2D logo, silicon, noiseMap, printMap;
     uniform mat3 sun;
     uniform vec3 eye, center;
     uniform vec4 light;
@@ -122,16 +130,19 @@
     out vec4 pixel;
     #ifdef TRACK
       flat in vec3 signal;
+      in float flank;
+    #else
+      in vec3 materialPoint;
     #endif
 
     float visibility(vec3 n) {
-      vec3 q=sun*(P+n*.009);
-      vec3 coord=vec3(q.xy*.05,-q.z/44.)+.5;
+      vec3 q=sun*(P+n*.0045-vec3(0.,center.y,0.));
+      vec3 coord=vec3(q.xy*mix(.0615,.1015,inspection.x),-q.z/44.)+.5;
       if (max(abs(coord.x-.5),abs(coord.y-.5))>.496) return 1.;
-      coord.z-=.00019;
+      coord.z-=.000085;
       float v=0.;
       for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) {
-        v+=texture(shadow,coord+vec3(float(i),float(j),0.)*.00074);
+        v+=texture(shadow,coord+vec3(float(i),float(j),0.)*.00049);
       }
       return v/9.;
     }
@@ -157,14 +168,21 @@
       float brushing=0.;
       float onBoard=0.;
       float die=0.;
+      float engraving=0.;
 
       #ifdef TRACK
+        // Rounded conductor edges and a narrow specular line are filtered
+        // away together when a trace shrinks below two pixels.
+        float resolved=1.-smoothstep(.4,1.35,fwidth(flank));
+        float edge=streak(flank-.72,.19);
+        col*=1.+resolved*(edge*.61-.64*smoothstep(.67,1.,abs(flank)));
+        rough=mix(rough,.17,edge*resolved);
         if(signal.y>0.) {
           float x=fract(st.x-time*.6*signal.y-progress*5.2-signal.x+.5)-.5;
           float width=clamp(.14/st.y,.016,.13);
           float flow=streak(x,width)+.42*streak(x+.066,.098)*(1.-smoothstep(-.035,.035,x));
           vec3 hue=mix(orange,cyan,signal.z);
-          emit+=hue*(.17+5.6*flow+.27*ignition+wave*3.5);
+          emit+=hue*(.13+5.6*flow+.27*ignition+wave*3.5);
           emit+=vec3(1.,.95,.8)*streak(x,width*.48)*2.01;
           col=mix(col,hue,.46);
         } else {
@@ -176,31 +194,46 @@
           onBoard=1.;
           // Directional satin mask on the board and a subtle contact field.
           float grain=texture(noiseMap,P.xz*vec2(.41,.6)).r;
-          col*=.77+grain*.5;
+          float weave=texture(noiseMap,P.xz*vec2(.094,.59)).r;
+          col*=.68+grain*.42+weave*.19;
           float gap=max(abs(P.x),abs(P.z))-2.12;
           col*=.25+.75*smoothstep(0.,.5,gap);
           emit+=vec3(.14,.053,.012)*wave;
           emit+=vec3(.15,.049,.012)*streak(gap-.15,.34);
         }
-        if(mode==1 || mode==3) {
-          vec2 uv=(P.xz+vec2(0.,P.y)) * vec2(.008,.72);
-          float fine=texture(noiseMap,uv).r-.5;
-          float coarse=texture(noiseMap,uv*vec2(3.,.17)).r-.5;
-          brushing=fine*.13+coarse*.045;
+        if(mode==1 || mode==3 || mode==6) {
+          // Object-space metal grain stays attached during rotation. Two
+          // lengths of machining marks plus a much finer satin texture.
+          vec2 uv=materialPoint.xz+materialPoint.y*vec2(.37,.88);
+          float fine=texture(noiseMap,uv*vec2(.021,.49)).r-.5;
+          float coarse=texture(noiseMap,uv*vec2(.012,.088)).r-.5;
+          float tooth=texture(noiseMap,uv*.46).r-.5;
+          brushing=fine*.28+coarse*.082+tooth*.15;
           col*=1.+brushing;
-          n=normalize(n+vec3(0.,0.,brushing*.095));
+          rough=clamp(rough+brushing*.35,.12,.72);
+          n=normalize(n+vec3(0.,0.,brushing*.144));
+        } else if (mode==0) {
+          vec2 uv=materialPoint.xz+materialPoint.y*vec2(.18,.7);
+          col*=.88+.24*texture(noiseMap,uv*.43).r;
+        }
+        if(mode==6 && N.y>.95) {
+          vec2 label=texture(printMap,st).rg;
+          col=mix(col,vec3(.57,.65,.72),label.r);
+          col=mix(col,vec3(.83,.55,.28),label.g);
         }
         if(mode==3 && N.y>.96) {
-          vec2 mark=texture(logo,st).rg;
-          float edge=texture(logo,st+vec2(.0018,.0029)).r - texture(logo,st-vec2(.0018,.0029)).r;
+          vec3 mark=texture(logo,st).rgb;
+          vec3 opposite=texture(logo,st+vec2(.001,.0013)).rgb - texture(logo,st-vec2(.001,.0013)).rgb;
+          float edge=opposite.r-opposite.b*.63+opposite.g*.42;
           float glint=streak(st.x+st.y*.28-.64-sin(t*3.6)*.85,.165);
+          engraving=mark.b;
           col=mix(col,vec3(.68,.55,.38),mark.g);
           col=mix(col,vec3(.99,.762,.48)*(1.+brushing),mark.r);
-          n=normalize(n+edge*vec3(-.62,0.,-.80));
-          col*=1.-.29*mark.r;
+          n=normalize(n+edge*vec3(-.54,0.,-.69));
+          col*=1.-.28*mark.r;
           emit+=mark.r*(vec3(.23,.117,.04)+vec3(1.,.65,.28)*(.08+.21*ignition+.71*glint+1.4*burst));
           emit+=mark.g*orange*.32;
-          rough=mix(rough,.2,mark.r);
+          rough=mix(rough,.19,mark.r)+.14*engraving;
           metal=.84;
         }
         if(mode==2 && N.y>.94) {
@@ -241,8 +274,17 @@
       env+=vec3(.6,.25,.12)*bump(refl,vec3(-1.,.09,.57),19.);
       float local=1.-smoothstep(2.,7.,distanceXZ);
       float ao=.45+.55*lit;
-      vec3 base=col*(.46+.19*n.y+.64*diff+.15*local)*(.77+.23*lit);
+      vec3 base=col*(.34+.13*n.y+.75*diff+.10*local)*(.63+.37*lit);
       vec3 tint=mix(vec3(1.),col*1.3+.11,metal);
+      // Reflections from the side softboxes describe the thin cylindrical
+      // contacts, rolled solder joints and the bevel of the anodized case.
+      float edgeLight=streak(dot(refl,normalize(vec3(.96,.06,.26)))+.34,.035+.081*rough);
+      float sideLight=streak(refl.x-.59,.061+.068*rough);
+      float polished=soft*metal*(1.-die*.84);
+      float bevel=1.-smoothstep(.46,1.,abs(n.y));
+      env+=polished*(vec3(1.22,.89,.52)*edgeLight+vec3(.55,.86,1.36)*sideLight)*
+        (.056+2.*bevel)*(.31+.69*sat(refl.y+.4));
+      env+=vec3(.53,.71,.94)*streak(refl.y-.13,.052+.11*rough)*bevel*polished;
       base+=env*tint*(.28+.82*metal+fresnel)*(.98-.66*rough)*ao*(1.-.85*onBoard)*(1.-.45*die);
       base+=vec3(.22,.38,.62)*fresnel*soft*(1.-onBoard);
       base+=vec3(.034,.105,.20)*max(0.,-n.z)*local;
@@ -250,7 +292,7 @@
       base+=vec3(.25,.085,.018)*burst*local;
       float flicker=.65+.35*cos(time*4.6+props.w*6.28+2.*P.x+progress*19.);
       emit+=paint.rgb*props.y*(1.08+2.46*flicker+ignition+wave*3.);
-      vec3 hdr=base*(1.-.40*die)+emit;
+      vec3 hdr=base*(1.-.32*die)*(1.-.83*engraving)+emit;
       float haze=smoothstep(4.,13.,distanceXZ);
       hdr=mix(hdr,vec3(.008,.017,.036),haze*.98);
       // Keep the moving subject crisp. Let the board fall into the blue
@@ -267,7 +309,7 @@
       hdr=mix(hdr,vec3(.004,.011,.028)+hdr*.09,away);
       hdr*=1.+.083*isolation;
       float focus=length(eye-P)-lens.z;
-      float blur=smoothstep(lens.w,lens.w+4.2,abs(focus));
+      float blur=smoothstep(lens.w+.36,lens.w+5.4,abs(focus))*(1.-isolation);
       blur=max(blur,away*.91);
       pixel=vec4(hdr/(hdr+1.),blur);
     }
@@ -282,13 +324,43 @@
   `;
   const bright=head+`
     uniform sampler2D image;
+    uniform highp sampler2D cameraDepth;
+    uniform vec4 lens;
     in vec2 uv;
     out vec4 pixel;
+    float depthAt(vec2 pos) {
+      // Invert the same 1..100 perspective projection used by project().
+      return 100./(100.-99.*textureLod(cameraDepth,pos,0.).r);
+    }
+    float horizon(float d,float radius) {
+      return d*inversesqrt(d*d+radius*radius)*(1.-smoothstep(.085,.59,abs(d)));
+    }
+    // Opposite probes cancel on a flat inclined plane. A raised pin, a seam
+    // or a recessed copper channel occludes part of the local hemisphere.
+    float pairOcclusion(vec2 pos,vec2 dir,float z,float radius) {
+      float d1=z-depthAt(pos+dir),d2=z-depthAt(pos-dir);
+      return max(0.,horizon(d1,radius)+horizon(d2,radius)-.08);
+    }
+    float contact() {
+      vec2 texel=1./vec2(textureSize(cameraDepth,0));
+      vec2 pos=(floor(uv/texel)+.5)*texel;
+      float z=depthAt(pos);
+      float size=2.*z*texel.y/lens.y;
+      float nearContact=pairOcclusion(pos,vec2(3.,0.)*texel,z,3.*size)
+                       +pairOcclusion(pos,vec2(0.,3.)*texel,z,3.*size);
+      float middle=pairOcclusion(pos,vec2(6.,6.)*texel,z,8.5*size)
+                  +pairOcclusion(pos,vec2(6.,-6.)*texel,z,8.5*size);
+      float farContact=pairOcclusion(pos,vec2(17.,4.)*texel,z,17.5*size)
+                      +pairOcclusion(pos,vec2(-4.,17.)*texel,z,17.5*size);
+      float broad=pairOcclusion(pos,vec2(27.,-18.)*texel,z,32.5*size)
+                 +pairOcclusion(pos,vec2(18.,27.)*texel,z,32.5*size);
+      return min(.70,.182*nearContact+.17*middle+.135*farContact+.088*broad);
+    }
     void main() {
-      vec3 hi=textureLod(image,uv,1.65).rgb;
+      vec3 hi=textureLod(image,uv,1.).rgb;
       vec3 energy=hi/max(vec3(.03),1.-hi);
-      float strength=smoothstep(.76,1.58,max(max(energy.r,energy.g),energy.b));
-      pixel=vec4(energy*strength*.38,1.);
+      float strength=smoothstep(.98,1.86,max(max(energy.r,energy.g),energy.b));
+      pixel=vec4(energy*strength*.36,contact());
     }
   `;
   const grade=head+`
@@ -297,17 +369,40 @@
     uniform vec2 viewport;
     uniform vec2 inspection;
     uniform float minLod;
+    uniform bool antialiased;
     in vec2 uv;
     out vec4 pixel;
+    float intensity(vec3 c) {return dot(c,vec3(.27,.64,.09));}
+    vec3 resolve(vec3 data) {
+      // Smooth only across a detected stair step, following its tangent.
+      // Preserve the bright centers of subpixel traces and engraved type.
+      vec2 stepUV=1./vec2(textureSize(image,0));
+      float l=intensity(textureLod(image,uv-vec2(stepUV.x,0.),0.).rgb);
+      float r=intensity(textureLod(image,uv+vec2(stepUV.x,0.),0.).rgb);
+      float b=intensity(textureLod(image,uv-vec2(0.,stepUV.y),0.).rgb);
+      float t=intensity(textureLod(image,uv+vec2(0.,stepUV.y),0.).rgb);
+      vec2 tangent=vec2(t-b,l-r);
+      float contrast=length(tangent);
+      vec2 along=stepUV*1.24*tangent/max(contrast,.001);
+      vec3 blend=.5*(textureLod(image,uv+along,0.).rgb+textureLod(image,uv-along,0.).rgb);
+      return mix(data,blend,.52*smoothstep(.048,.212,contrast));
+    }
     void main() {
       float coc=textureLod(image,uv,0.).a;
-      vec3 data=textureLod(image,uv,max(minLod,coc*4.45)).rgb;
+      float lod=max(minLod,coc*4.32);
+      vec3 data=textureLod(image,uv,lod).rgb;
+      if(!antialiased && lod<.62) data=mix(resolve(data),data,smoothstep(.05,.62,lod));
+      vec3 low=textureLod(image,uv,lod+1.55).rgb;
+      vec3 detail=clamp((data-low)*.205,vec3(-.032),vec3(.042));
+      data=max(vec3(0.),data+detail*(1.-coc));
       vec3 hdr=data/max(vec3(.025),1.-data);
-      vec3 glow=textureLod(highlights,uv,1.15).rgb*.56+
-                textureLod(highlights,uv,2.85).rgb*.86+
-                textureLod(highlights,uv,4.55).rgb*1.43+
-                textureLod(highlights,uv,6.).rgb*1.64;
-      hdr+=glow*.53;
+      float occlusion=textureLod(highlights,uv,.79).a;
+      hdr*=1.-occlusion*.89;
+      vec3 glow=textureLod(highlights,uv,1.36).rgb*.55+
+                textureLod(highlights,uv,3.36).rgb*.74+
+                textureLod(highlights,uv,5.12).rgb*1.04+
+                textureLod(highlights,uv,6.8).rgb*1.14;
+      hdr+=glow*.46;
       vec2 screen=(uv-.5)/viewport;
       float vignette=1.-smoothstep(.16,.82,length(screen))*.65;
       // A shaft of cool backlight gives depth to the gap above the board.
@@ -318,8 +413,8 @@
       hdr+=vec3(.012,.033,.055)*exp(-dot(bounce,bounce))*inspection.x;
       hdr*=vignette;
       // Highlight shoulder leaves room for the live copper and optical bloom.
-      vec3 mapped=hdr/(.86+hdr*.81);
-      mapped=pow(max(mapped,vec3(0.)),vec3(1.10));
+      vec3 mapped=hdr/(.72+hdr*.84);
+      mapped=pow(max(mapped,vec3(0.)),vec3(1.13));
       float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5;
       pixel=vec4(mapped+grain*.009,1.);
     }

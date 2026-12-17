@@ -76,7 +76,9 @@ Layout and visual language adapted from [Brittany Chiang's v4](https://v4.britta
 
 The [homepage](https://asresh.github.io/) opens on a custom processor. Scrolling separates four layers, then rotates and disassembles the heat spreader, silicon die, interposer and substrate in turn. They come back together before the board powers up. Scroll up to reverse the sequence or select **Skip intro** to reach the bio.
 
-The scene uses a 3840 × 2160 WebGL 2 canvas, rotated to 2160 × 3840 in portrait. Pausing holds the current view and removes the extra scrolling distance. The system reduced-motion preference skips the sequence. Browsers without WebGL 2 transition between seven 4K stills rendered from the same model.
+Click or tap any part of the chip to inspect it, or use the magnifier for a centered close-up. The camera renders the selected area at full resolution. Tap again, scroll or press Escape to return. Pausing holds the current view and removes the extra scrolling distance. The system reduced-motion preference skips the sequence.
+
+The scene uses a 3840 × 2160 WebGL 2 canvas, rotated to 2160 × 3840 in portrait. Supported high-density desktop displays use 4× multisampling. A depth pass adds contact shadows, and the final pass filters fine details before scaling to the display. Browsers without WebGL 2 transition between seven 4K stills rendered from the same model, without interactive zoom.
 
 Each `piece` call in `js/chip-package.js` groups the subsequent solids and wiring around a pivot. The shared vertex transformation in `js/chip-shaders.js` keeps those parts, their contact paths and their shadows together. The four chapter entries in `js/chip-showcase.js` set the camera angles, framing, timing and text.
 

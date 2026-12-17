@@ -404,7 +404,7 @@
       bio.scrollIntoView({ behavior: 'instant' });
       bio.focus({ preventScroll: true });
     });
-    pinnedScenes.set(showcaseFrame, { track: showcase, frame: showcaseFrame, chip: window.ChipShowcase(showcaseFrame) });
+    pinnedScenes.set(showcaseFrame, { track: showcase, frame: showcaseFrame, chip: window.ChipShowcase(showcaseFrame, queuePictureUpdate) });
     previewObserver.observe(showcaseFrame);
   }
 

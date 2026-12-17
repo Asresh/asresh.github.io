@@ -11,11 +11,11 @@
     let seed = 0x55b319ef;
     const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
     const pick = list => list[Math.floor(random() * list.length)];
-    const ink = '#090e1b';
-    const gold = ['#40232a', '#9e5539', '#de8d47', '#ffd689'];
-    const sea = ['#09283b', '#08556a', '#14a3a9', '#8bd5c8'];
-    const blue = ['#151b40', '#283975', '#5666b5', '#adabef'];
-    const slate = ['#142333', '#375269', '#719397', '#d5d6b3'];
+    const ink = '#050816';
+    const gold = ['#39212e', '#a15128', '#ec9848', '#ffefaf'];
+    const sea = ['#071d37', '#015b7e', '#0fc5d3', '#a3ffe7'];
+    const blue = ['#161336', '#2c3480', '#747cff', '#c4dbff'];
+    const slate = ['#101f37', '#2f556e', '#78a5bb', '#e4f4ff'];
 
     function rect(x,y,w,h,color) {
       ctx.fillStyle = color;
@@ -70,7 +70,7 @@
       if (vertical) ctx.transform(0,1,1,0,0,0);
       const colors = [palette[1],palette[2],palette[2],palette[3],slate[2]];
       for (let j=0; j<width; j+=3) {
-        const color = pick(colors);
+        const color = j%12 ? pick(colors) : palette[3];
         if (!turn) rect(0,j,length,j%12 ? 1 : 2,color);
         else {
           // Offset the elbow by tan(22.5°) to keep the pitch constant at 45°.
@@ -102,11 +102,14 @@
           ctx.save();
           ctx.translate(a,b);
           if (vertical) ctx.transform(0,1,1,0,0,0);
-          rect(0,0,width,depth,palette[1]);
+          // Stagger bank and decoder widths so that individual SRAM
+          // arrays remain distinguishable when the die recedes.
+          const sense = (i+2*j)%3 === 0;
+          rect(0,0,width,depth,sense ? palette[0] : palette[1]);
           for (let k=0;k<depth-1;k+=3) rect(0,k,width,1.5,palette[2]);
-          rect(0,depth-2,width,1,palette[3]);
-          rect(width*.5,0,1,depth,palette[0]);
-          rect(width*.5+1,0,.5,depth,palette[3]);
+          rect(0,depth-3,width,2,palette[3]);
+          rect(width*.5-1,0,2,depth,ink);
+          rect(width*.5+1,0,1,depth,palette[3]);
           if (width>30) {
             rect(width*.23,0,.5,depth,palette[0]);
             rect(width*.77,0,.5,depth,palette[0]);
@@ -148,20 +151,36 @@
       ram(x+354,y+3,235,70,accent,6,2);
       ram(x+483,y+81,106,108,slate,2,4);
       ram(x+318,y+243,89,100,gold,2,4);
-      bus(x+85,y+128,373,15,slate,36);
-      bus(x+183,y+175,293,9,gold,13);
+      rect(x+85,y+123,381,74,ink+'bb');
+      bus(x+85,y+128,373,21,accent,32);
+      bus(x+183,y+172,293,12,gold,13);
       bus(x+104,y+147,101,21,gold,0,true);
       bus(x+412,y+84,258,10,sea,0,true);
       bus(x+237,y+23,282,6,blue,29,true);
-      rect(x+178,y,2,348,gold[3]);
-      for (let i=0;i<24;i++) rect(x+175,y+3+i*14,8,3,gold[i%4 ? 2 : 3]);
+      rect(x+176,y,6,348,ink);
+      rect(x+178,y,3,348,gold[3]);
+      for (let i=0;i<24;i++) rect(x+173,y+3+i*14,12,5,gold[i%4 ? 2 : 3]);
       for (let i=0;i<7;i++) {
         rect(x+434+i*23,y+212,17,71,ink);
         rect(x+436+i*23,y+214,13,67,lattice[alt ? 1 : 0]);
+        rect(x+436+i*23,y+274,13,5,accent[3]);
+      }
+      // Metal shields above the arithmetic lanes and the clock tree.
+      for (let i=0;i<4;i++) {
+        const a=x+197+35*i;
+        rect(a,y+11,26,95,ink);
+        rect(a+3,y+13,20,82,lattice[i%2 ? 3 : alt ? 0 : 1]);
+        rect(a+2,y+97,22,6,(i%2 ? gold : accent)[3]);
       }
     }
 
     function quadrant() {
+      // The cut planes at 896 and 1152 also delimit the active regions.
+      // Leave room for the seal ring and the saw kerf on each of nine dies.
+      ctx.save();
+      ctx.translate(150,150);
+      ctx.scale(696/798,696/760);
+      ctx.translate(-154,-154);
       rect(154,154,798,760,'#17202a');
       for (let i=0; i<4; i++) {
         const y = 154+i*192;
@@ -182,37 +201,75 @@
           rect(x+11*i-1,529,5,9,gold[3]);
         }
       }
-      logic(962,154,56,757,2);
-      bus(967,154,760,13,gold,0,true);
-      bus(985,154,760,19,slate,0,true);
-      for (let i=0; i<7; i++) {
-        const y=198+i*106;
-        ram(944,y,51,38,slate,2,2);
+      ctx.restore();
+      for (let i=0;i<2;i++) {
+        ctx.save();
+        if (i) ctx.transform(0,1,1,0,0,0);
+        bus(151,850,693,12,sea);
+        for (let j=0;j<14;j++) {
+          const x=152+j*50;
+          rect(x,847,26,18,ink);
+          rect(x+2,850,22,10,j%3 ? gold[2] : sea[3]);
+        }
+        ctx.restore();
       }
     }
 
     function rim() {
-      // Repeated I/O cells and pin landing pads.
-      for (let i=0; i<11; i++) {
-        const x = 159+i*158;
+      for (let i=0; i<5; i++) {
+        const x = 150+i*144;
         const accent = i%3 === 1 ? gold : slate;
-        logic(x,42,149,95,3);
-        ram(x+57,82,89,50,i%2 ? blue : sea,4,1);
+        logic(x,42,135,91,3);
+        ram(x+54,82,81,50,i%2 ? blue : sea,4,1);
         for (let j=0;j<8;j++) {
-          const a=x+18*j+4;
+          const a=x+17*j+1;
           rect(a,46,13,29,ink);
           rect(a+2,49,9,22,accent[2]);
           rect(a+3,52,6,13,accent[3]);
         }
         bus(x+5,81,53,34,gold,0,true);
       }
-      bus(154,139,1740,9,gold);
+      bus(150,139,710,6,gold);
       rect(40,40,99,99,lattice[2]);
       for (let i=0;i<5;i++) for (let j=0;j<5;j++) {
         const x=44+18*i, y=44+18*j;
         rect(x,y,15,15,ink);
         rect(x+3,y+3,9,9,gold[3]);
       }
+    }
+
+    function seal(x,y,w,h) {
+      for (const [s,color,thickness] of [[12,slate[2],4],[19,gold[3],3],[27,gold[1],6],[34,sea[2],2]]) {
+        frame(x+s,y+s,w-2*s,h-2*s,color,thickness);
+      }
+      for (const a of [x+22,x+w-22]) for (const b of [y+22,y+h-22]) {
+        rect(a-10,b-10,20,20,ink);
+        rect(a-7,b-7,14,14,gold[3]);
+        rect(a-3,b-3,6,6,ink);
+      }
+    }
+
+    function bridge() {
+      logic(39,934,817,180,1);
+      ram(43,940,152,168,slate,3,4);
+      ram(209,939,164,32,sea,6,1);
+      ram(209,1077,164,32,sea,6,1);
+      ram(626,939,173,38,blue,5,1);
+      ram(626,1071,173,38,blue,5,1);
+      // Taper a pair of shielded bundles into the central switch.
+      rect(205,976,646,96,ink+'cd');
+      bus(206,998,642,15,sea,-19);
+      bus(206,1035,642,15,sea,19);
+      bus(206,1017,642,15,gold);
+      bus(400,939,185,25,slate);
+      bus(400,1084,185,25,slate);
+      for (let i=0;i<8;i++) {
+        const y=945+21*i;
+        rect(811,y-2,47,18,ink);
+        rect(815,y,39,12,i%2 ? sea[3] : gold[3]);
+        rect(820,y+2,11,8,slate[1]);
+      }
+      seal(0,896,896,256);
     }
 
     rect(0,0,2048,2048,ink);
@@ -222,47 +279,27 @@
       ctx.rotate(i*Math.PI/2);
       ctx.translate(-1024,-1024);
       rim();
-      ctx.restore();
-
       ctx.save();
-      if (i&1) ctx.transform(-1,0,0,1,2048,0);
-      if (i&2) ctx.transform(1,0,0,-1,0,2048);
+      ctx.transform(0,1,1,0,0,0);
+      rim();
+      ctx.restore();
       quadrant();
-      ctx.restore();
-    }
-    for (let i=0; i<2; i++) {
-      ctx.save();
-      if (i) ctx.transform(-1,0,0,1,2048,0);
-      logic(154,925,744,198,0);
-      ram(158,932,180,182,slate,3,5);
-      bus(349,931,543,27,gold,37);
-      bus(349,969,543,14,sea,37);
-      bus(349,1072,543,33,gold,-39);
-      bus(349,1059,543,12,blue,-39);
-      ram(359,998,180,38,blue,6,1);
-      ram(685,1071,197,45,sea,5,1);
-      ram(685,930,197,32,sea,5,1);
+      seal(0,0,896,896);
+      bridge();
       ctx.restore();
     }
     // Central switch fabric, separated by a narrow isolation channel.
     rect(895,895,258,258,ink);
-    frame(900,900,248,248,gold[2],3);
-    logic(908,908,232,232,2);
+    logic(930,930,188,188,2);
+    seal(896,896,256,256);
     for (let i=0;i<4;i++) {
-      const x=922+(i%2)*110, y=922+(i>>1)*110;
+      const x=936+(i%2)*99, y=936+(i>>1)*99;
       const hue = i === 0 || i === 3 ? sea : blue;
-      rect(x,y,94,94,lattice[3]);
-      ram(x+7,y+7,80,80,hue,3,3);
-      const d = 901 + 246*(i%2), e = 901 + 246*(i>>1);
-      rect(d-6,e-6,12,12,gold[3]);
-      rect(d-3,e-3,6,6,ink);
+      rect(x,y,77,77,lattice[3]);
+      ram(x+3,y+3,71,71,hue,2,2);
     }
-    bus(873,1018,302,14,gold);
-    bus(1018,873,302,14,gold,0,true);
-    for (let j=0; j<6; j++) {
-      const r=6+j*5;
-      frame(r,r,2048-r*2,2048-r*2,[gold[3],gold[1],slate[1],gold[2],slate[2],gold[1]][j],j===0?5:2);
-    }
+    bus(934,1017,180,15,gold);
+    bus(1017,934,180,15,gold,0,true);
     // Pin-one orientation mark and optical registration crosses.
     for (let i=0;i<4;i++) {
       const span=74-i*18;

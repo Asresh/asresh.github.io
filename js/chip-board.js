@@ -13,6 +13,7 @@
   const solder = { color: '#a6a6a6', metal: .83, rough: .27 };
   const copper = { color: '#c67745', metal: .8, rough: .27 };
   const aged = { color: '#85503a', metal: .71, rough: .37 };
+  const bronzeBore = { color:'#583827', metal:.79, rough:.43 };
   const buried = { color: '#374252', metal: .66, rough: .46 };
   const contact = { color: '#eab677', metal: .85, rough: .27 };
   const tin = { color: '#cec7ba', metal: .72, rough: .29 };
@@ -20,6 +21,46 @@
   const silk = { color: '#8491a1', metal: .09, rough: .57 };
   const brushed = { color: '#7b8189', metal: .73, rough: .34, finish: 'brushed' };
   const capTop = { color: '#b0ac9f', metal: .87, rough: .32, finish: 'brushed' };
+  const inscription = { color: '#202937', metal: .22, rough: .52, finish: 'print' };
+  const stamp = { color:'#536279', metal:.38, rough:.49 };
+  const tinned = { color:'#a58465', metal:.86, rough:.29, finish:'brushed' };
+
+  // Eight separate package markings in one texture atlas. Local coordinates
+  // of each device keep its index and fiducials square to its own pin field.
+  window.ChipMarkings = function () {
+    const art=document.createElement('canvas');
+    art.width=1024;
+    art.height=2048;
+    const c=art.getContext('2d',{alpha:false});
+    for (let i=0;i<8;i++) {
+      c.save();
+      c.translate(512*(i%2),512*Math.floor(i/2));
+      c.scale(1,2/3);
+      c.fillStyle='#ac0000';
+      c.font='600 68px ui-monospace, monospace';
+      c.fillText('AKM–0'+(i+1),59,345);
+      c.fillStyle='#700000';
+      c.font='500 35px ui-monospace, monospace';
+      c.fillText('B'+(1+(i>>1))+'   DQ'+(i%2?'8–15':'0–07'),60,409);
+      c.fillStyle='#006900';
+      c.fillRect(60,232,79,11);
+      c.fillRect(146,232,17,11);
+      c.fillStyle='#8d0000';
+      for (let j=0;j<36;j++) {
+        const w=(j*7+i*3+j*j)%6;
+        c.fillRect(61+j*7,503,2+w*.67,j%6===0?58:47);
+      }
+      // Matrix of inspection dots, with two solid locating edges.
+      for (let r=0;r<9;r++) for (let s=0;s<9;s++) {
+        if(s===0 || r===8 || ((s*17+r*11+i*7+r*s)%13)<6)
+          c.fillRect(348+11*s,466+11*r,9.5,9.5);
+      }
+      c.fillStyle='#500000';
+      for (let j=0;j<11;j++) c.fillRect(51+40*j,682,15,j%5===0?29:16);
+      c.restore();
+    }
+    return art;
+  };
 
   function light(hue, phase, glow = .74) {
     return {
@@ -64,12 +105,15 @@
     }
 
     function via(u, v, radius = .051, plating = contact) {
-      disc(u, v, .002, radius, .015, plating);
-      disc(u, v, .015, radius * .57, .006, shadow, .001);
+      disc(u, v, .002, radius*1.06, .009, aged);
+      disc(u, v, .011, radius, .007, plating, .002);
+      disc(u, v, .018, radius * .69, .002, bronzeBore, 0);
+      disc(u, v, .020, radius * .54, .002, shadow, 0);
     }
     function toe(u, v, wide = .047) {
       rect(u, v, .007, wide, .129, .009, contact);
       rect(u, v + .018, .016, wide * .64, .049, .004, aged);
+      rect(u, v - .024, .016, wide * .84, .021, .007, tinned, .002);
     }
     function bracket(u, v, w, d, length = .109, ink = silk) {
       for (const du of sides) for (const dv of sides) {
@@ -84,6 +128,14 @@
       const depth = longAxis ? body : d;
       const h = d * .76;
       rect(u, v, .013, w, depth, h, face, .014);
+      const mark = face===aged ? tinned : stamp;
+      const shift = .15*body;
+      rect(u+(longAxis?0:shift), v+(longAxis?shift:0), h+.0131,
+        longAxis?d*.72:.019, longAxis?.019:d*.72, .001, mark);
+      if (body>.23) {
+        rect(u-(longAxis?0:shift), v-(longAxis?shift:0), h+.0131,
+          longAxis?d*.68:.009, longAxis?.009:d*.68, .001, mark);
+      }
       for (const end of sides) {
         const shift = end * body * .41;
         const x = longAxis ? u : u + shift;
@@ -92,6 +144,9 @@
           longAxis ? body * .38 : d * 1.26, .011, aged);
         rect(x, z, .012, longAxis ? d * 1.07 : body * .244,
           longAxis ? body * .244 : d * 1.07, h + .005, solder, .006);
+        // Thin exposed copper reveal where the end cap meets the ceramic.
+        rect(u+((x-u)*.676), v+((z-v)*.676), .012,
+          longAxis ? d*1.025 : .012, longAxis ? .012 : d*1.025, h+.003, tinned);
       }
     }
     function reservoir(u, v, r, height, jacket) {
@@ -101,8 +156,10 @@
       disc(u, v, .092, r * 1.025, .037, brushed, .008);
       disc(u, v, height - .053, r * 1.02, .059, solder, .013);
       disc(u, v, height, r * .883, .016, capTop, .006);
-      rect(u, v, height + .016, 1.2 * r, .015, .003, ferrite, 0, -.72);
-      rect(u, v, height + .017, 1.2 * r, .015, .004, ferrite, 0, .72);
+      disc(u, v, height+.016, r*.695, .002, ferrite, 0);
+      disc(u, v, height+.018, r*.666, .003, capTop, .001);
+      rect(u, v, height + .021, 1.2 * r, .015, .003, ferrite, 0, -.72);
+      rect(u, v, height + .022, 1.2 * r, .015, .004, ferrite, 0, .72);
       rect(u + .72 * r, v, height + .016, r * .13, r * .67, .005, ceramic);
     }
     function choke(u, v) {
@@ -179,15 +236,15 @@
       bracket(middle, center, 1.177, 2 * halfDepth + .502);
       rect(middle, center, .011, 1.033, 2 * halfDepth, .127, shadow, .019);
       rect(middle, center, .128, 1.047, 2 * halfDepth + .01, .155, ceramic, .028);
-      rect(middle, center, .28, .928, 2 * halfDepth - .112, .014, epoxy, .005);
+      g.uv(.5,.25,side>0?.5:0,q*.25);
+      rect(middle, center, .28, .928, 2 * halfDepth - .112, .014, inscription, .005);
+      g.uv();
       disc(middle - .329, start + .175, .293, .032, .006, solder, .001);
-      // Printed identification bands and small test pads.
-      for (let j = 0; j < 3; j++) {
-        const w = [.52, .31, .4][j];
-        rect(middle - .32 + w / 2, center + j * .061, .294, w, .021, .002, buried);
-      }
-      for (let j = -2; j <= 2; j++) {
-        rect(middle + .349, center + j * .092, .294, .047, .044, .002, j ? buried : aged);
+      for (const d of sides) {
+        rect(middle + d*.487, center, .253, .028, halfDepth*1.64, .032, shadow,.003);
+        for(let j=-5;j<=5;j++) {
+          rect(middle+d*.486, center+j*.1, .284, .023, .028, .003, j===-5?aged:buried);
+        }
       }
       rect(middle - .416, start - .182, .009, .077, .074, .004, silk);
     }
@@ -245,7 +302,11 @@
       rect(x, 3.841, .034, .154, .459, .043, ceramic, .01);
       for (let i = -1; i <= 1; i++) {
         const color = populated && i !== 0 ? light(hue, phase + .22 * (i + 1), .56) : ferrite;
-        rect(x, 3.841 + i * .134, .077, .088, .077, .012, color, .005);
+        const v=3.841+i*.134;
+        rect(x, v, .077, .115, .097, .006, brushed, .002);
+        rect(x, v, .083, .101, .089, .003, shadow);
+        rect(x, v, .086, .083, .071, .018, color, .007);
+        for (const d of sides) rect(x+d*.08, v, .021, .019, .046, .038, tinned);
       }
       for (let i = 0; i < 6; i++) {
         const z = 3.982 + i * .246;
@@ -274,6 +335,12 @@
       for (let i = 0; i < 5; i++) {
         const u = 2.746 + i * .174;
         rect(u, u, .009, .093, .056, .008, i === 0 ? contact : aged, 0, -PI / 4);
+        rect(u, u, .017, .052, .035, .003, i === 0 ? tin : tinned, 0, -PI / 4);
+        for (const d of sides) {
+          const at=u+d*.079;
+          rect(u+d*.035,u-d*.035,.005,.088,.013,.002,buried,0,-PI/4);
+          rect(at,u-d*.079,.005,.016,.017,.002,stamp);
+        }
       }
       via(3.681, 3.681, .085, solder);
       for (let i = 0; i < 3; i++) {
@@ -285,6 +352,11 @@
       disc(pos, pos, .001, .478, .028, aged, .006);
       disc(pos, pos, .023, .426, .057, shadow, .013);
       disc(pos, pos, .065, .364, .149, brushed, .034);
+      for (let i=0; i<32; i++) {
+        const a=i*PI/16;
+        rect(pos+.278*Math.sin(a),pos+.278*Math.cos(a),.214,
+          .012,i%4?.057:.097,.003,i%4?ferrite:tin,0,a);
+      }
       disc(pos, pos, .211, .215, .009, ferrite, .004);
       for (let i = 0; i < 2; i++) {
         rect(pos, pos, .22 + .001 * i, .361, .081, .006, shadow, 0, .22 + i * PI / 2);

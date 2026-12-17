@@ -96,6 +96,20 @@
     const routePulse = (i, offset, hue) => ({
       phase: (i * .063 + offset * .197 + 1) % 1, speed: .83, hue
     });
+    // Tangent-joined rings for the small plated bores. Use a flat annulus
+    // instead of adding another cylinder to every pin in the package.
+    const ring = sides => Array.from({length: sides + 2}, (_, i) => {
+      const a = 2 * Math.PI * i / sides;
+      return [Math.cos(a), Math.sin(a)];
+    });
+    const bore = ring(8), seat = ring(12);
+    function annulus(x, y, z, r, width, mat) {
+      const profile = r < .03 ? bore : seat;
+      wire(profile.map(([u, v]) => [x + u * r, z + v * r]), y, width, mat);
+    }
+    const solderMask = { color: '#0f3841', rough: .32, metal: .36 };
+    const paleGold = metal('#f4d99b', .19, .94);
+    const tin = metal('#b3c5d2', .16, .9);
 
     // Split the post grid into twelve banks, leaving the underside well
     // clear. Derive the contacts from the same pin map used by the socket.
@@ -121,6 +135,8 @@
         box(x, .213, z, .074, .106, .074, signal ? gold : copper, 0, .007);
         box(x, .25, z, .112, .021, .112, signal ? bronze : nickel, 0, .004);
         box(x, .264, z, .097, .009, .097, signal ? gold : titanium, 0, 0);
+        // The small burnished facet catches the light as each bank tilts.
+        box(x, .269, z, .055, .003, .055, signal ? bronze : tin, quarter / 2, 0);
       }
     }
 
@@ -143,10 +159,19 @@
         wire(path.map(([u, w]) => [sx * u, sz * w]), .288, .036, i % 2 ? copper : gold, pulse);
         for (const [u, w] of [path[0], path[3]]) {
           box(sx * u, .289, sz * w, .098, .007, .079, gold, 0, 0);
+          box(sx * u, .293, sz * w, .034, .002, .034, bronze, quarter / 2, 0);
         }
+      }
+      // Four surface-mounted passives in the free space above the longest
+      // copper run, terminated with a pair of bright tin end caps each.
+      for (let i = 0; i < 4; i++) {
+        const u = (1.228 + i * .165) * sx;
+        box(u, .287, .217 * sz, .091, .008, .136, i === 3 ? bronze : recess, 0, 0);
+        for (const d of signs) box(u, .289, (.217 + d * .075) * sz, .095, .01, .039, tin, 0, 0);
       }
       for (const a of [.21, 1.9]) {
         cylinder(a * sx, .289, 1.921 * sz, .048, .008, copper, .002);
+        annulus(a * sx, .294, 1.921 * sz, .029, .017, recess);
       }
     }
 
@@ -166,6 +191,19 @@
         block(u, .299, 1.955, .057, .006, .127, i % 3 ? gold : nickel);
       }
       trace([[-1.66, 1.877], [1.66, 1.877]], .301, .018, gold, routePulse(2, index, tone));
+      for (const d of signs) {
+        stud(1.719 * d, .298, 1.956, .058, .009, paleGold, .003);
+        block(1.719 * d, .303, 1.956, .074, .003, .018, graphite, 0, quarter * .5);
+        if (index % 2) continue;
+        for (let j = 0; j < 3; j++) {
+          block((1.794 + .064 * j) * d, .299, 1.956, .027, .004, .106,
+            j === 0 ? tin : copper, 0, .28);
+        }
+      }
+      for (let j = 0; j < 6; j++) {
+        const u = (j - 2.5) * .53928;
+        block(u, .299, 2.049, .426, .004, .023, j === index ? paleGold : bronze);
+      }
       g.piece(.106 * nx, -.016, .106 * nz, -.09, .035 * nz, -.035 * nx,
         nx, .29, nz, .136);
       for (let i = 0; i < 16; i++) {
@@ -193,6 +231,8 @@
       for (let j = 0; j < 12; j++) {
         const z = (j - 5.5) * .221;
         box(u, .327, z, .118, .005, .118, (i + j) % 4 ? copper : gold, 0, 0);
+        box(u, .33, z, .065, .003, .065, (i + j) % 4 ? bronze : tin, 0, 0);
+        if (j >= 4 && j <= 6) box(u - .059 * side, .327, z, .077, .004, .04, bronze, 0, 0);
       }
     }
     edges((block, stud, trace, index) => {
@@ -202,12 +242,31 @@
         const offset = .016 * (i % 3);
         const current = (i + index) % 6 === 2
           ? routePulse(i, index, index % 2 ? 'ice' : 'amber') : null;
-        trace([[u, 1.309], [u, 1.423 + offset], [out, 1.423 + offset + Math.abs(out - u)],
+        const land = Math.sign(u) * (Math.floor(Math.abs(i - 11.5) / 2) + .5) * .221;
+        trace([[land, 1.246], [u, 1.333], [u, 1.423 + offset], [out, 1.423 + offset + Math.abs(out - u)],
           [out, 1.876]], .326, .022, i % 4 ? copper : gold, current);
         block(out, .33, 1.92, .081, .017, .141, gold);
       }
       stud(1.865, .33, 1.865, .085, .024, gold, .005);
       stud(1.865, .343, 1.865, .045, .004, recess);
+      const [cx, cz] = turns[index](1.865, 1.865);
+      annulus(cx, .32, cz, .126, .012, tin);
+      // Solder-mask clearance, short tooling fiducials and test points
+      // around the exposed perimeter. These stay on the green laminate.
+      trace([[-1.785, 2.033], [1.785, 2.033]], .319, .013, bronze);
+      for (const d of signs) {
+        trace([[1.824 * d, 2.033], [1.945 * d, 2.033], [2.033 * d, 1.945]],
+          .32, .012, paleGold);
+      }
+      for (let i = -8; i <= 8; i++) {
+        const u = i * .202;
+        if (i % 4 === 0) {
+          block(u, .322, 2.034, .067, .01, .067, copper, 0, quarter / 2);
+          block(u, .328, 2.034, .034, .004, .034, recess, 0, quarter / 2);
+        } else {
+          block(u, .32, 2.067, .099, .006, .016, i % 2 ? titanium : gold);
+        }
+      }
       trace([[1.24, 1.373], [1.373, 1.373], [1.743, 1.743], [1.743, 1.807]], .328, .021, gold);
       trace([[1.334, 1.22], [1.473, 1.22], [1.824, 1.571], [1.824, 1.723]], .329, .017, copper);
     });
@@ -216,11 +275,21 @@
       const x = sx * .663, z = sz * .663;
       g.piece(sx * .459, 1.044 + sx * sz * .069, sz * .376, -.147 * sx * sz,
         .135, .141 * sx, x, .336, z, .059 + .023 * (sx + sz));
-      box(x, .331, z, 1.283, .006, 1.283, graphite, 0, .002);
+      box(x, .331, z, 1.283, .006, 1.283, solderMask, 0, .002);
       for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
         const xx = sx * (i + .5) * .221, zz = sz * (j + .5) * .221;
         const col = sx < 0 ? 5 - i : 6 + i, row = sz < 0 ? 5 - j : 6 + j;
-        box(xx, .34, zz, .129, .019, .129, (col + row) % 4 ? gold : nickel, 0, .004);
+        const normal = (col + row) % 4;
+        // Dog-bone escape routing. One plated blind via in each opening
+        // between four contacts, with the orientation mirrored by quadrant.
+        if (i < 5 && j < 5) {
+          const vx = xx + sx * .1105, vz = zz + sz * .1105;
+          wire([[xx, zz], [vx, vz]], .335, .021, copper);
+          annulus(vx, .336, vz, .023, .016, gold);
+        }
+        box(xx, .3355, zz, .147, .005, .147, recess, 0, 0);
+        box(xx, .342, zz, .13, .015, .13, normal ? gold : tin, 0, .0065);
+        if (!normal) annulus(xx, .350, zz, .034, .012, graphite);
       }
     }
     g.piece();
@@ -244,9 +313,25 @@
         path.push([b, 1.766]);
         trace(path, .409, .022, i % 5 ? copper : gold, i % 4 === 1 ? routePulse(i, index, hue) : null);
         block(b, .411, 1.768, .102, .009, .11, gold);
+        block(b, .416, 1.768, .034, .003, .056, bronze);
       }
       block(0, .41, .319, .618, .006, .039, bronze);
+      // Fine return path alongside each terminal field, including clearance
+      // around the diagonal corner tooling pads.
+      trace([[-1.842, 1.652], [-1.652, 1.842], [1.652, 1.842]],
+        .409, .012, gold);
+      stud(1.748, .41, 1.748, .066, .012, copper, .003);
+      block(1.748, .417, 1.748, .058, .003, .058, graphite, 0, quarter / 2);
+      for (const d of signs) {
+        trace([[1.776 * d, 1.85], [1.855 * d, 1.85], [1.914 * d, 1.791]],
+          .41, .014, titanium);
+      }
     });
+    // Receiver pads beneath the central 5-by-5 signalling bridge.
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      box(i * .11, .411, j * .11, .074, .009, .074, i === j ? paleGold : copper, 0, 0);
+      box(i * .11, .416, j * .11, .033, .003, .033, graphite, quarter / 2, 0);
+    }
 
     // An open copper lattice exposes the diagonal redistribution paths
     // below it. Each crosspiece pulls away from the opposite one.
@@ -294,9 +379,20 @@
       for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
         const xx = x + a * .183, zz = z + b * .183;
         const witness = a === 0 && b === 0;
-        box(xx, .482, zz, .138, .007, .138, witness ? nickel : bronze, 0, 0);
-        box(xx, .486, zz, .071, .003, .071, witness ? ice : gold, 0, 0);
+        box(xx, .482, zz, .134, .007, .134, witness ? nickel : bronze, 0, 0);
+        // Recessed sockets with a bright machined seat around each contact.
+        box(xx, .486, zz, .095, .003, .095, witness ? ice : graphite, 0, 0);
+        annulus(xx, .488, zz, .043, .019, witness ? tin : paleGold);
       }
+      edges((block, stud, trace, edge) => {
+        // Castellations expose the laminated copper at the sawn edges.
+        // Rotate relative to this tile rather than the package origin.
+        const [u, v] = turns[(4-edge)%4](x, z);
+        block(u, .45, v + .455, .788, .013, .004, bronze);
+        for (let k = -2; k <= 2; k++) {
+          block(u + .183 * k, .45, v + .456, .051, .036, .005, k ? copper : tin);
+        }
+      });
 
       const height = .738 + tier * .212 - .05 * j;
       g.piece(i * .783, height, j * .711, spin * -.184, .19 + j * .102,
@@ -307,6 +403,10 @@
         const plating = witness ? nickel : (a + b) % 2 ? gold : copper;
         cylinder(xx, .459, zz, .045, .101, plating, .006);
         box(xx, .417, zz, .116, .015, .116, bronze, 0, .004);
+        // Dark circular bores contrast with the polished copper crown.
+        // The central alignment post has a solid nickel cap instead.
+        if (!witness) annulus(xx, .510, zz, .024, .019, recess);
+        box(xx, .425, zz, .097, .003, .097, tin, 0, 0);
         if (witness) cylinder(xx, .505, zz, .033, .01, center ? ice : amber, .002);
       }
     }
@@ -322,6 +422,7 @@
       block(0, .439, 1.662, w - .024, .031, .573, ceramic, .008);
       block(0, .461, 1.592, index % 2 ? 2.748 : 3.61, .016, .432, copper, .005);
       block(0, .474, 1.579, index % 2 ? 2.748 : 3.556, .012, .403, recess, .005);
+      block(0, .438, 1.949, w - .125, .011, .008, copper);
       for (let j = -12; j <= 12; j++) {
         const u = j * (index % 2 ? .112 : .117);
         const major = j % 6 === 0;
@@ -329,11 +430,19 @@
         trace([[start, 1.371], [start, 1.47], [u, 1.47 + Math.abs(u - start) + .012], [u, 1.746]],
           .483, major ? .022 : .014, major ? gold : copper,
           major ? { phase: .5 + j / 30, speed: .72, hue: index % 2 ? 'ice' : 'amber' } : null);
+        block(u, .483, 1.743, .052, .008, .061, major ? paleGold : bronze);
+        if (major) block(u, .488, 1.743, .024, .004, .024, graphite, 0, quarter / 2);
+        block(u, .438, 1.951, major ? .071 : .044, .027, .009, major ? tin : bronze);
       }
       g.piece(nx * .87, .565, nz * .87, -.045, .537 * nz, -.537 * nx,
         1.866 * nx, .472, 1.866 * nz, .023 * index);
       block(0, .47, 1.866, 3.26, .029, .092, titanium, .008);
       block(0, .486, 1.866, 3.14, .006, .056, recess);
+      block(0, .464, 1.912, 3.174, .011, .003, bronze);
+      for (const d of signs) {
+        stud(1.593 * d, .487, 1.866, .027, .009, gold, .002);
+        block(1.593 * d, .492, 1.866, .031, .003, .011, graphite, 0, quarter / 2);
+      }
       for (let j = -12; j <= 12; j++) {
         const major = j % 6 === 0;
         block(j * .124, .491, 1.866, major ? .049 : .021, .006, major ? .052 : .029, major ? gold : nickel);
@@ -346,9 +455,11 @@
       block(1.5745, .479, 1.5745, .261, .007, .261, graphite, .003);
       block(1.811, .467, 1.811, .171, .025, .171, graphite, .006, quarter / 2);
       stud(1.811, .483, 1.811, .056, .011, gold, .004);
+      block(1.811, .489, 1.811, .071, .003, .021, recess, 0, -.41 * index);
       for (let i = 0; i < 4; i++) {
         const u = 1.502 + (i % 2) * .145, v = 1.502 + Math.floor(i / 2) * .145;
         stud(u, .49, v, .045, .021, i === index ? gold : titanium, .003);
+        block(u, .501, v, .031, .004, .031, recess, 0, quarter / 2);
       }
     });
     g.piece();
@@ -356,6 +467,8 @@
     // 3. Silicon package. The carrier, redistribution plane and independent
     // chiplets peel apart, revealing the bus routes and matching bond pads.
     layer(3);
+    const blueGlass = { color: '#13324a', rough: .22, metal: .48 };
+    const rhodium = metal('#72a8b1', .24, .72);
     g.piece(0, -.94, 0);
     plate(3.68, .51, .53, gold, .008);
     plate(3.762, .528, .582, ceramic, .018);
@@ -372,6 +485,13 @@
             {phase: (i + index) / 19, hue: index % 2 ? 'ice' : 'amber', speed: .71} : null);
         block(u, .605, 1.502, .083, .004, .043, bronze);
         block(tap, .606, 1.006, .087, .004, .058, gold);
+        block(tap, .608, 1.006, .054, .002, .036, graphite);
+        if (i%4 === 1) {
+          // Breakout probes on alternate groups of four power lines.
+          const probe = u - .053;
+          block(probe, .605, 1.409, .043, .004, .043, gold, 0, quarter/2);
+          block(probe, .608, 1.409, .023, .002, .023, recess, 0, quarter/2);
+        }
       }
       block(0, .606, .927, 1.814, .005, .028, titanium);
       for (let i = 0; i < 7; i++) {
@@ -392,21 +512,49 @@
     edges((block, stud, trace, index) => {
       block(0, .633, 1.452, 2.882, .031, .069, gold, .006);
       block(0, .644, 1.403, 2.777, .028, .023, bronze, .005);
+      block(0, .65, 1.452, 2.849, .004, .056, graphite);
+      block(0, .653, 1.473, 2.828, .003, .007, copper);
       for (let n = -3; n <= 3; n++) {
         const u = n * .033;
         trace([[u, .171], [u, .355], [u * 1.4, .42], [u * 1.4, 1.335]],
-          .627, .012, n % 2 ? copper : gold, n === 0 ? { phase: index * .25, speed: .65 } : null);
+          .627, .012, n % 2 ? copper : gold,
+          n === 0 ? { phase: index * .25, speed: .65, hue: 'ice' } : null);
       }
-      // Plated leads fan out from the central switch towards the logic dies.
-      for (let n = 0; n < 12; n++) {
-        const a = .236 + n * .086, b = .216 + n * .041;
-        trace([[a, 1.372], [a, 1.241 - .029 * n], [b, 1.221 - .029 * n - (a-b)], [b, .228]],
-          .627, .015, n % 3 ? bronze : gold, n % 4 === 1 ?
-            { phase: (index + n) / 14, speed: .88, hue: 'ice' } : null);
+      // Insulated guard rails along the margins of the four bridges.
+      for (const side of signs) {
+        block(.177*side, .627, .779, .013, .002, 1.178, rhodium);
+        for (let n=0; n<6; n++) {
+          block(.177*side, .629, .223+n*.216, .032, .003, .046, gold);
+        }
       }
+      // Eight differential pairs per quadrant. Between pairs, a return path
+      // steps down towards the switch. All jogs run at forty-five degrees.
+      for (let n = 0; n < 8; n++) {
+        const a = .233 + n * .156, b = .229 + n * .081;
+        const elbow = 1.136 - .029 * n;
+        for (const side of signs) {
+          const d = side*.013;
+          const bend = elbow - d*.4142;
+          trace([[a+d, 1.372], [a+d, bend], [b+d, bend - (a-b)], [b+d, .206]],
+            .627, .01, side < 0 ? bronze : n%3 ? copper : gold,
+            n%2 === index%2 && side > 0 ? { phase:(index+n)/14, speed:.78, hue:'ice' } : null);
+        }
+        block(b, .628, .206, .05, .003, .023, gold);
+        if (n<7) {
+          const u=a+.064, v=b+.033;
+          trace([[u,1.363],[u,elbow-.016],[v,elbow-.016-(u-v)],[v,.267]],
+            .627, .008, rhodium);
+        }
+      }
+      block(0, .628, .172, .33, .004, .021, blueGlass);
+      block(0, .631, .172, .31, .003, .008, index%2 ? copper : rhodium);
       for (let n = 0; n < 32; n++) {
-        block((n - 15.5) * .084, .649, 1.452, .038, .003, .044, n % 4 ? bronze : nickel);
+        block((n - 15.5) * .084, .653, 1.448, n%4 ? .034 : .059, .004, .027,
+          n%4 ? copper : index%2 ? nickel : gold);
       }
+      stud(1.441, .65, 1.441, .041, .011, titanium, .003);
+      stud(1.441, .657, 1.441, .025, .006, recess);
+      block(1.441, .661, 1.441, .027, .003, .009, index ? gold : ice, 0, quarter/2);
     });
     const silicon = { color: '#31475c', metal: .76, rough: .22, finish: 'die' };
     // Split at texels 896 and 1152 of the original 2048-unit reticle.
@@ -434,10 +582,17 @@
           }
         }
         tray();
-        grid((u, v, n) => box(u, .628, v, .103, .003, .103, n%3 ? copper : nickel, 0, 0));
+        // Plated lands with recessed passivation and rotated contact faces.
+        // The seating pads remain on the tray when the nine dies separate.
+        grid((u, v, n) => {
+          box(u, .628, v, .112, .003, .112, n%3 ? copper : nickel, 0, 0);
+          box(u, .63, v, .09, .002, .09, blueGlass, 0, 0);
+          box(u, .632, v, .054, .002, .054, center ? ice : n%3 ? gold : rhodium, quarter/2, 0);
+          box(u, .633, v, .019, .001, .019, graphite, quarter/2, 0);
+        });
         g.piece(i * (compute ? .878 : .389), up, j * (compute ? .77 : .386),
           i * j * .072, .168 - .034 * j, -.052 - .078 * i, x, .653, z, delay);
-        grid((u, v) => box(u, .635, v, .063, .012, .063, gold, 0, 0));
+        grid((u, v) => box(u, .637, v, .055, .007, .055, gold, quarter/2, 0));
         // Each slice has its own back metal, copper edge and passivation rim.
         box(x, .645, z, w, .01, d, graphite, 0, .003);
         box(x, .652, z, w, .005, d, gold, 0, 0);
@@ -467,9 +622,12 @@
       moveEdge(0, 1.844, 0, .838, -.492, .114, .105);
       block(0, .595, 1.844, 3.19, .03, .052, copper, .009);
       block(0, .561, 1.857, 3.074, .049, .027, bronze, .006);
+      block(0, .61, 1.844, 3.085, .004, .029, recess);
       for (let i = 0; i < 16; i++) {
         const u = (i - 7.5) * .185;
         block(u, .555, 1.882, .108, .046, .025, i % 4 === 0 ? nickel : copper, .005);
+        block(u, .613, 1.844, i%4 ? .075 : .131, .003, .017, i%4 ? titanium : gold);
+        if (i%4 === 0) block(u-.047, .615, 1.844, .024, .003, .019, index%2 ? ice : amber);
       }
       for (let i = 0; i < 16; i++) {
         const u = (i - 7.5) * .185;
@@ -478,11 +636,14 @@
         moveEdge(u, 1.679, .264 * bank, .669, .018 + Math.abs(bank) * .128,
           .31, .156 + .073 * Math.abs(bank));
         if (i % 4 !== 1) {
-          block(u, .629, 1.679, .115, .058, .161, i % 5 === 0 ? titanium : recess, .011);
+          block(u, .629, 1.679, .115, .058, .161, i%4 ? blueGlass : graphite, .011);
           signs.forEach(d => block(u, .629, 1.679 + d * .083, .122, .062, .047, nickel, .006));
+          block(u, .659, 1.646, .097, .004, .016, i%4 ? rhodium : gold);
+          if (i%4 === 0) block(u, .659, 1.68, .097, .004, .011, copper);
         } else {
           block(u, .608, 1.718, .105, .016, .117, bronze, .004);
           stud(u, .619, 1.718, .034, .008, gold);
+          block(u, .624, 1.718, .029, .004, .029, recess, 0, quarter/2);
         }
         g.piece(0, -.94, 0);
         for (const d of signs) {
@@ -499,8 +660,14 @@
       block(1.673, .622, 1.673, .252, .051, .252, bronze, .013);
       block(1.673, .65, 1.673, .207, .017, .207, gold, .006);
       stud(1.673, .661, 1.673, .072, .012, recess, .004);
+      stud(1.673, .666, 1.673, .055, .004, copper);
+      stud(1.673, .668, 1.673, .031, .003, recess);
+      for (const side of signs) {
+        block(1.673+side*.085, .661, 1.673, .013, .005, .149, bronze);
+      }
       moveEdge(1.673, 1.673, .754, .754, .393, .14, .205);
-      stud(1.673, .669, 1.673, .045, .006, index === 2 ? ice : titanium);
+      stud(1.673, .672, 1.673, .045, .007, index === 2 ? ice : titanium);
+      block(1.673, .676, 1.673, .056, .002, .012, recess, 0, quarter/2);
     });
     g.piece();
 
@@ -517,6 +684,15 @@
     plate(3.466, .727, .742, bronze, .006);
     plate(3.34, .739, .745, graphite, .002);
     plate(1.118, .742, .748, copper, .002);
+    // Diamond-lapped contact patch with a brazed copper reveal. Each pass
+    // stops at the edge of the inner seat, underneath the removable combs.
+    plate(1.058, .747, .7486, bronze, 0);
+    plate(.991, .748, .749, copper, 0);
+    const rose = metal('#f1a868', .24);
+    for (let j = -11; j <= 11; j++) {
+      const s = j * .04, reach = .488 - Math.abs(s);
+      wire([[s - reach, s + reach], [s + reach, s - reach]], .7495, .009, rose);
+    }
     edges((block, stud, trace, index) => {
       // Heat flows from the contact patch through radiating grooves to the
       // outside of the chamber. Leave clearances for the captive locating pins.
@@ -524,11 +700,21 @@
         const u = i * .142;
         const v = i * .42;
         const path = [[u, .554], [u, .639], [v, 1.407], [v, 1.562]];
-        trace(path, .747, .09, copper, i % 3 === 0
+        trace(path, .746, .117, recess);
+        trace(path, .747, .094, copper);
+        trace(path, .748, .031, i % 2 ? bronze : rose, i % 3 === 0
           ? { phase: (4 + i) / 8, speed: .77 + index * .07, hue: 'amber' } : null);
         block(v, .747, 1.56, .121, .003, .051, gold);
+        block(v, .748, 1.535, .161, .004, .019, bronze);
+        block(v, .748, 1.48, .103, .004, .015, nickel);
       }
       block(0, .748, 1.628, 2.956, .004, .03, copper);
+      for (let j = -3; j < 3; j++) {
+        const u = (j + .5) * .42;
+        trace([[u, 1.614], [u, 1.397], [u * .73, 1.115]], .7465, .02, bronze);
+        block(u, .747, 1.51, .074, .004, .074, bronze, 0, quarter / 2);
+        block(u, .749, 1.51, .042, .002, .042, recess, 0, quarter / 2);
+      }
       block(1.518, .748, 1.518, .153, .004, .153, recess, .001);
       block(1.518, .749, 1.518, .09, .003, .09, nickel);
     });
@@ -537,7 +723,7 @@
     // narrow polished crowns, a continuous base and a pair of end manifolds.
     // Each bank turns about its own center, keeping the pins with the carrier.
     const finMetal = metal('#dd824c', .26);
-    const crown = metal('#f5b475', .22);
+    const crown = metal('#ffbf82', .19);
     signs.forEach(sx => signs.forEach(sz => {
       const x = sx * .829, z = sz * .829;
       const delay = .166 + (sx + 1) * .033 + (sz + 1) * .024;
@@ -549,15 +735,27 @@
         const u = x + (i - 5.5) * .116;
         const depth = 1.29 - (i === 0 || i === 11 ? .137 : 0);
         box(u, .802, z, .069, .065, depth, finMetal, 0, .009);
-        box(u, .835, z, .046, .006, depth - .022, crown, 0, .002);
+        // Polished lip and a narrow capillary groove cut into each crown.
+        box(u, .835, z, .051, .006, depth - .022, rose, 0, .002);
+        box(u - .015, .838, z, .018, .002, depth - .04, crown, 0, 0);
+        box(u + .008, .838, z, .014, .002, depth - .092, bronze, 0, 0);
+        for (const d of signs) {
+          const v = z + d * (depth * .5 - .076);
+          box(u, .837, v, .067, .005, .046, bronze, 0, 0);
+          box(u, .839, v, .056, .0015, .017, crown, 0, 0);
+        }
       }
       signs.forEach(d => {
         box(x, .796, z + d * .683, 1.294, .053, .086, copper, 0, .009);
         box(x, .823, z + d * .683, 1.238, .006, .033, gold, 0, .002);
+        for (let i = -4; i <= 4; i++) {
+          box(x + i * .127, .826, z + d * .683, .069, .004, .02, recess, 0, 0);
+        }
         const pinX = x + d * .663;
         const pinZ = z + d * .663;
         box(pinX, .801, pinZ, .108, .062, .108, titanium, 0, .011);
         box(pinX, .832, pinZ, .067, .008, .067, gold, 0, .003);
+        box(pinX, .836, pinZ, .032, .003, .032, recess, quarter / 2, 0);
       });
     }));
 
@@ -599,6 +797,11 @@
       });
       // Pinstripe around the top bevel and couplers spanning the corner joints.
       block(0, .895, 1.896, 3.15, .008, .022, gold, .003);
+      block(0, .896, 1.864, 2.84, .005, .023, recess);
+      for (let i = -15; i <= 15; i++) {
+        const broad = i % 5 === 0;
+        block(i * .088, .899, 1.864, broad ? .053 : .01, .003, .021, broad ? rose : graphite);
+      }
       block(1.772, .901, 1.772, .335, .012, .053, gold, .004, quarter / 2);
       block(1.696, .903, 1.696, .257, .012, .038, recess, .004, quarter / 2);
       block(1.696, .912, 1.696, .146, .009, .018, lens, .002, quarter / 2);
@@ -610,6 +813,12 @@
         trace([[d * 1.315, 1.772], [d * .987, 1.772], [d * .915, 1.7], [d * .47, 1.7]],
           .898, .011, bronze);
         block(d * 1.314, .897, 1.744, .022, .009, .081, titanium, .002);
+        // Tensioner recess, two captive tabs and a milled contact window.
+        block(d * 1.125, .896, 1.706, .303, .006, .067, recess);
+        block(d * 1.125, .899, 1.707, .189, .006, .022, bronze);
+        for (const s of signs) {
+          block(d * 1.125 + s * .123, .9, 1.706, .02, .008, .062, nickel, .002);
+        }
         for (let i = 0; i < 5; i++) {
           block(d * (.45 + i * .085), .897, 1.8, .023, .007, .067, titanium, 0, d * .42);
         }
@@ -633,8 +842,10 @@
       // hidden in the metal lift out with the heads about their own axes.
       signs.forEach(d => {
         const u = d * 1.473;
-        stud(u, .897, 1.759, .1, .011, recess, .004);
-        stud(u, .902, 1.759, .056, .003, bronze, .001);
+        stud(u, .897, 1.759, .11, .011, titanium, .004);
+        stud(u, .903, 1.759, .092, .006, recess, .002);
+        stud(u, .906, 1.759, .06, .003, bronze, .001);
+        stud(u, .908, 1.759, .044, .003, recess, .001);
       });
       signs.forEach(d => {
         const u = d * 1.473;
@@ -646,9 +857,14 @@
         const ty = dy + rise + roll * (x - px) - pitch * (z - pz);
         const tz = dz - yaw * (x - px) + .109 * pitch;
         piece(tx, ty, tz, spin, 0, 0, x, .905, z, .008 * index + .013 * (d + 1));
-        stud(u, .906, 1.759, .078, .014, nickel, .005);
-        stud(u, .914, 1.759, .052, .006, graphite, .002);
-        block(u, .917, 1.759, .084, .004, .018, recess, .001, .23 * index + d * .58);
+        stud(u, .913, 1.759, .078, .014, nickel, .005);
+        stud(u, .921, 1.759, .058, .006, graphite, .002);
+        // Six-lobed drive sockets turn with the fasteners. Offset the
+        // intersecting broach cuts slightly in height for stable rasterization.
+        for (let i = 0; i < 3; i++) {
+          const angle = .23 * index + d * .58 + Math.PI * i / 3;
+          block(u, .924 + i * .0006, 1.759, .087, .004, .026, recess, .001, angle);
+        }
         stud(u, .821, 1.759, .034, .16, titanium, .005);
         for (let k = 0; k < 5; k++) stud(u, .756 + k * .027, 1.759, .043, .011, nickel, .004);
       });

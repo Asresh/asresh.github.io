@@ -148,12 +148,12 @@
       }
       const params={};
       gl.useProgram(program);
-      for (const name of ['camera','center','lens','shift','light','eye','viewport','minLod','placement[0]','opening[0]','inspection','depthOnly']) {
+      for (const name of ['camera','center','lens','shift','light','eye','viewport','minLod','placement[0]','opening[0]','inspection','depthOnly','antialiased']) {
         params[name]=gl.getUniformLocation(program,name);
       }
       uniforms.set(program,params);
       gl.uniformMatrix3fv(gl.getUniformLocation(program,'sun'),false,lighting);
-      ['shadow','logo','silicon','noiseMap','image','highlights'].forEach((name,i)=>{
+      ['shadow','logo','silicon','noiseMap','image','highlights','cameraDepth','printMap'].forEach((name,i)=>{
         gl.uniform1i(gl.getUniformLocation(program,name),i);
       });
     }
@@ -169,8 +169,15 @@
       return tex;
     }
     const trilinear=gl.LINEAR_MIPMAP_LINEAR;
-    for (const [i,art] of [[1,model.artwork()],[2,window.ChipDie(2048)]]) {
+    // The lettering and copper lines are often viewed at a grazing angle.
+    const anisotropy=gl.getExtension('EXT_texture_filter_anisotropic');
+    function detailFilter() {
+      if (anisotropy) gl.texParameterf(gl.TEXTURE_2D,anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
+        min(8,gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    }
+    for (const [i,art] of [[1,model.artwork()],[2,window.ChipDie(2048)],[7,window.ChipMarkings()]]) {
       texture(i,trilinear);
+      detailFilter();
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,art);
       gl.generateMipmap(gl.TEXTURE_2D);
     }
@@ -204,17 +211,19 @@
       const tex=texture(index,trilinear);
       gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
-      const depth=index===4?gl.createRenderbuffer():null;
+      // Sample this same depth image in the lighting pass. No extra geometry
+      // pass is needed for the contact shadows under the pins and fins.
+      const depth=index===4?texture(6,gl.NEAREST):null;
       if (depth) {
-        gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0);
       }
       function resize(w,h) {
         gl.activeTexture(gl.TEXTURE0+index);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
         if (depth) {
-          gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
-          gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);
+          gl.activeTexture(gl.TEXTURE6);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,w,h,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
         checkTarget();
@@ -226,18 +235,54 @@
       function release() {
         gl.deleteFramebuffer(fbo);
         gl.deleteTexture(tex);
-        if (depth) gl.deleteRenderbuffer(depth);
+        if (depth) gl.deleteTexture(depth);
       }
       return {fbo,resize,mipmaps,release};
     }
-    let frame,bloom,w=0,h=0;
+    // Small displays already get several UHD pixels per display pixel. On
+    // high-density desktop displays, resolve subpixel geometry before grading.
+    // Use only sample counts supported by both render attachments.
+    const samplesFor=format=>gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
+    const colorSamples=samplesFor(gl.RGBA8), depthSamples=samplesFor(gl.DEPTH_COMPONENT24);
+    const samples=[4,2].find(n=>colorSamples.includes(n) && depthSamples.includes(n));
+    const desktop=matchMedia('(pointer: fine)').matches && (navigator.deviceMemory||8)>=6;
+    let frame,bloom,multi,w=0,h=0;
+    function multisample() {
+      const fbo=gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+      function attach(attachment,format) {
+        const id=gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER,id);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER,samples,format,w,h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,attachment,gl.RENDERBUFFER,id);
+        return id;
+      }
+      const color=attach(gl.COLOR_ATTACHMENT0,gl.RGBA8);
+      const depth=attach(gl.DEPTH_ATTACHMENT,gl.DEPTH_COMPONENT24);
+      function release() {
+        gl.deleteFramebuffer(fbo);
+        gl.deleteRenderbuffer(color);
+        gl.deleteRenderbuffer(depth);
+      }
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) {
+        release();
+        return null;
+      }
+      function resolve() {
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,frame.fbo);
+        gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+        gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER,[gl.COLOR_ATTACHMENT0,gl.DEPTH_ATTACHMENT]);
+      }
+      return {fbo,resolve,release};
+    }
     // Keep the meshes and shaders warm but free the large render targets
     // while visitors browse the rest of the portfolio.
     function release() {
       if (!frame || gl.isContextLost()) return;
       frame.release();
       bloom.release();
-      frame=bloom=null;
+      if (multi) multi.release();
+      frame=bloom=multi=null;
       w=h=0;
       canvas.width=canvas.height=1;
     }
@@ -256,23 +301,30 @@
       gl.uniform1fv(u['opening[0]'],pose.opening);
       gl.uniform2fv(u.inspection,pose.inspection);
       gl.uniform1i(u.depthOnly,program===shadow);
+      gl.uniform1i(u.antialiased,!!multi);
     }
-    let oldLift='';
+    let oldLift='',useSamples=false;
     function draw(pose,landscape) {
       if (gl.isContextLost()) return false;
-      if (w!==(landscape?3840:2160)) {
-        canvas.width=w=landscape?3840:2160;
-        canvas.height=h=landscape?2160:3840;
+      const highDensity=desktop && !!samples && pose.minLod<.26;
+      if (w!==(landscape?3840:2160) || highDensity!==useSamples) {
+        if (multi) multi.release();
+        useSamples=highDensity;
+        if (w!==(landscape?3840:2160)) {
+          canvas.width=w=landscape?3840:2160;
+          canvas.height=h=landscape?2160:3840;
+        }
         if (gl.drawingBufferWidth!==w || gl.drawingBufferHeight!==h) return false;
         if (!frame) {
           frame=target(4);
           bloom=target(5);
         }
         frame.resize(w,h);
-        bloom.resize(w/4,h/4);
+        bloom.resize(w/2,h/2);
+        multi=useSamples?multisample():null;
       }
       gl.enable(gl.DEPTH_TEST);
-      const state=pose.placement.concat(pose.opening).join(',');
+      const state=pose.placement.concat(pose.opening,pose.center[1],pose.inspection[0]).join(',');
       if (state!==oldLift) {
         gl.bindFramebuffer(gl.FRAMEBUFFER,cast);
         gl.viewport(0,0,2048,2048);
@@ -281,7 +333,7 @@
         model.drawSolids();
         oldLift=state;
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER,frame.fbo);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,multi?multi.fbo:frame.fbo);
       gl.viewport(0,0,w,h);
       gl.clearColor(.006,.013,.029,1);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -291,9 +343,10 @@
       model.drawTraces();
       gl.disable(gl.DEPTH_TEST);
       gl.bindVertexArray(null);
+      if (multi) multi.resolve();
       gl.bindFramebuffer(gl.FRAMEBUFFER,bloom.fbo);
       frame.mipmaps();
-      gl.viewport(0,0,w/4,h/4);
+      gl.viewport(0,0,w/2,h/2);
       pass(glow,pose);
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -306,7 +359,7 @@
     return {draw,release};
   }
 
-  window.ChipShowcase = function (stage) {
+  window.ChipShowcase = function (stage,requestFrame=()=>{}) {
     const track=stage.parentElement;
     const canvas=document.createElement('canvas');
     canvas.className='showcase-canvas';
@@ -317,8 +370,42 @@
     const chapter=stage.querySelector('.showcase-chapter');
     const panel=stage.querySelector('.chip-detail');
     let graphics, failed=false, progress, last=null, clock=0, timer;
+    // A close-up changes the camera's focal length and optical center.
+    // No upscaled screenshot or extra WebGL context is involved.
+    const zoomButton=stage.querySelector('.chip-zoom');
+    let inspecting=false, zoom=0, picked=null, zoomScroll=0;
+    function inspect(enabled,point,redraw=true) {
+      inspecting=enabled;
+      if (enabled) {
+        picked=point;
+        zoomScroll=window.scrollY;
+      }
+      stage.classList.toggle('is-zoomed',enabled);
+      zoomButton.setAttribute('aria-pressed',String(enabled));
+      zoomButton.title=enabled?'Zoom out':'Zoom in on the chip';
+      zoomButton.setAttribute('aria-label',zoomButton.title);
+      if (redraw) requestFrame();
+    }
+    zoomButton.addEventListener('click',()=>inspect(!inspecting));
+    canvas.addEventListener('click',e=>{
+      const r=canvas.getBoundingClientRect();
+      inspect(!inspecting,[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
+    });
+    window.addEventListener('keydown',e=>{
+      if (e.key==='Escape' && inspecting) inspect(false);
+    });
+    function closeUp(pose) {
+      const scale=portrait.matches?2.65:2.15;
+      for (let i=0;i<2;i++) {
+        const point=picked?(picked[i]-.5)*(i===0?2:-2)*pose.viewport[i]:pose.shift[i];
+        pose.shift[i]=mix(pose.shift[i],(pose.shift[i]-point)*scale,zoom);
+        pose.lens[i]*=mix(1,scale,zoom);
+      }
+    }
     function sleep() {
       last=null;
+      if (inspecting) inspect(false,null,false);
+      zoom=0;
       clearTimeout(timer);
       timer=setTimeout(()=>{
         if (graphics) graphics.release();
@@ -345,7 +432,7 @@
           const image=poster.cloneNode();
           image.dataset.view=name;
           image.onload=()=>renderPosters(progress??1);
-          image.src='assets/chip-'+name+'.webp?v=2';
+          image.src='assets/chip-'+name+'.webp?v=3';
           views.at(-1).after(image);
           views.push(image);
         }
@@ -364,6 +451,8 @@
     }
     function fallback() {
       failed=true;
+      if (inspecting) inspect(false,null,false);
+      zoom=0;
       stage.classList.remove('has-chip');
       renderPosters(progress??1);
     }
@@ -391,6 +480,11 @@
       if (abs(target-progress)<.00025) progress=target;
       last=active && onScreen?now:null;
       if (active) for (let i=0;i<2;i++) pointer[i]=mix(pointer[i],aim[i],1-exp(-dt*5));
+      if (inspecting && abs(window.scrollY-zoomScroll)>2) inspect(false,null,false);
+      const goal=inspecting?1:0;
+      zoom=active?mix(zoom,goal,1-exp(-dt*14)):goal;
+      if (abs(zoom-goal)<.001) zoom=goal;
+      const overlays=1.-ease(.015,.41,zoom);
 
       const index=chapters.filter(item=>progress>item.at-.021).length-1;
       const part=progress<.093?0:progress>=.945?7:progress>=.847?6:index+2;
@@ -404,8 +498,8 @@
         panel.querySelector('strong').textContent=info.title;
         panel.querySelector('p').textContent=info.line;
       }
-      panel.style.setProperty('--focus',visibility.toFixed(3));
-      const caption=ease(.948,.99,progress);
+      panel.style.setProperty('--focus',(visibility*overlays).toFixed(3));
+      const caption=ease(.948,.99,progress)*overlays;
       track.style.setProperty('--showcase-progress',progress.toFixed(4));
       track.style.setProperty('--caption',caption.toFixed(4));
       track.toggleAttribute('data-scene-caption',caption>.54);
@@ -414,14 +508,15 @@
         if (!graphics) graphics=engine(canvas);
         if (!graphics) { fallback(); return false; }
         const pose=shot(progress,clock,bounds.width/bounds.height,pointer,portrait.matches);
+        if (zoom) closeUp(pose);
         // Filter the UHD sensor before the browser scales it down. This
         // prevents subpixel traces from blinking during the camera sweep.
         const filmHeight=bounds.width>=bounds.height?2160:3840;
         const ratio=filmHeight*pose.viewport[1]/(bounds.height*(window.devicePixelRatio||1));
-        pose.minLod=max(.16,Math.log2(ratio)-.42);
+        pose.minLod=max(0,Math.log2(ratio)-.52);
         if (!graphics.draw(pose,bounds.width>=bounds.height)) { fallback(); return false; }
         stage.classList.add('has-chip');
-        const opacity=ease(.102,.132,progress)*(1-ease(.168,.193,progress));
+        const opacity=ease(.102,.132,progress)*(1-ease(.168,.193,progress))*overlays;
         stage.style.setProperty('--annotation',opacity.toFixed(3));
         if (opacity>0 && bounds.width>840 && bounds.width/bounds.height>1.21) {
           labels.forEach((label,i)=>{

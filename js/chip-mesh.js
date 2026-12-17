@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const { sin, cos, min, max, PI, hypot } = Math;
-  const finishes = ['plain','brushed','die','logo','pcb','bond'];
+  const finishes = ['plain','brushed','die','logo','pcb','bond','print'];
 
   // A face is a grid with separate boundaries for the center and the rounded
   // edge. The vertex shader offsets normals after scaling to preserve the radius.
@@ -94,7 +94,7 @@
         const a=nodes[i-1]?.dir||dir, b=dir||a;
         const k=.5*width/max(.33,1+a[0]*b[0]+a[1]*b[1]);
         const dx=k*(a[0]+b[0]), dz=k*(a[1]+b[1]);
-        const pair=[[x-dx,y,z-dz,length,...info],[x+dx,y,z+dz,length,...info]];
+        const pair=[[x-dx,y,z-dz,length,...info,-1],[x+dx,y,z+dz,length,...info,1]];
         if (prev) tracks.push(...prev[0],...prev[1],...pair[1],...prev[0],...pair[1],...pair[0]);
         prev=pair;
       });
@@ -127,8 +127,51 @@
     canvas.width=canvas.height=2048;
     const c=canvas.getContext('2d',{alpha:false});
     c.scale(2,2);
+    // Blue records the depth of laser cuts. Mirror one quarter of the
+    // machining pattern, keeping a clear field around the inlaid letters.
+    function line(path,width,color) {
+      c.strokeStyle=color;
+      c.lineWidth=width;
+      c.stroke(new Path2D(path));
+    }
+    for (const a of [-1,1]) for (const b of [-1,1]) {
+      c.save();
+      c.translate(a<0?1024:0,b<0?1024:0);
+      c.scale(a,b);
+      line('M120 33 H298 L317 52 H419 L428 61',6,'#0000d9');
+      line('M120 38 H296 L315 57 H416',2,'#006200');
+      line('M33 120 V303 L57 327 V434 L67 444',6,'#0000d9');
+      line('M38 120 V301 L62 325 V431',2,'#006200');
+      // Narrow milling passes flow into a row of small plated ends.
+      for(let i=0;i<5;i++){
+        const x=62+10*i,y=150+6*i;
+        const tip=x+64, end=411-11*i;
+        line('M'+x+' '+y+' V'+(276-i*3)+' l64 64 V'+end,3,'#00009e');
+        c.fillStyle=i===0?'#00aa00':'#006100';
+        c.fillRect(tip-2,end,4,8);
+      }
+      // Short angled grooves echo the angle of the monogram.
+      for(let i=0;i<16;i++){
+        const x=137+i*9;
+        line('M'+x+' 67 l-9 18',4.5,i%5?'#0000c6':'#007a00');
+      }
+      line('M141 104 H283 L321 142 H392',3,'#00008d');
+      line('M192 115 H275 L313 153 H362',2,'#00009f');
+      c.fillStyle='#008c00';
+      c.fillRect(391,139,10,6);
+      c.fillRect(362,151,5,4);
+      c.fillStyle='#0000e6';
+      c.fillRect(77,372,14,88);
+      c.fillStyle='#005f00';
+      for(let i=0;i<7;i++) c.fillRect(79,376+12*i,10,4);
+      c.restore();
+    }
     c.fillStyle='#ff0000';
     const mark=new Path2D('M212 599 L367 307 H435 L590 599 H511 L480 537 H347 L380 471 H448 L400 375 L291 599 Z M516 307 H584 V405 L693 307 H790 L649 442 L800 599 H704 L597 490 L567 518 L516 421 Z');
+    c.lineJoin='round';
+    c.strokeStyle='#0000bd';
+    c.lineWidth=9;
+    c.stroke(mark);
     c.fill(mark);
     function lettering(text,x,y,size,tracking) {
       c.font='600 '+size+'px -apple-system, BlinkMacSystemFont, Arial, sans-serif';
@@ -179,8 +222,8 @@
     const wireVAO=gl.createVertexArray();
     gl.bindVertexArray(wireVAO);
     // Wires use the same piece attributes at locations 7–9 as the solids.
-    upload(new Float32Array(tracks),[4,4,4,3,4,3,3],[0,1,2,3,7,8,9],0);
-    const traceCount=tracks.length/25;
+    upload(new Float32Array(tracks),[4,4,4,3,4,3,3,1],[0,1,2,3,7,8,9,10],0);
+    const traceCount=tracks.length/26;
     gl.bindVertexArray(null);
     return {
       artwork,

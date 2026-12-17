@@ -99,6 +99,37 @@
   letter-spacing: .025em;
 }
 .showcase-prompt svg { color: #ffaf66; }
+.chip-zoom {
+  display: none;
+  flex: 0 0 42px;
+  height: 40px;
+  place-items: center;
+  padding: 0;
+  color: #fff1df;
+  background: #050912bd;
+  border: 1px solid #ffdbbd4a;
+  border-radius: 8px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.has-chip .chip-zoom { display: grid; }
+.has-chip .showcase-canvas { cursor: zoom-in; }
+.has-chip.is-zoomed .showcase-canvas { cursor: zoom-out; }
+.is-zoomed .zoom-plus { display: none; }
+.chip-zoom:is(:hover,:focus-visible,[aria-pressed="true"]) {
+  color: #ffca99;
+  background: #381c12;
+  border-color: #ffa75c;
+}
+@media (max-width: 760px) {
+  .chip-zoom { height: 44px; }
+  .showcase-prompt svg { flex-shrink: 0; }
+  .skip-intro { white-space: nowrap; }
+}
+@media (max-width: 359px) {
+  .showcase-controls .skip-intro span { display: none; }
+  .showcase-controls .showcase-prompt { font-size: 10px; }
+}
 .showcase-controls .project-motion-toggle {
   margin: 0;
   min-height: 40px;
