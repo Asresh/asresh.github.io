@@ -40,7 +40,15 @@
     // The shadow, metal, and current paths share this exact transformation.
     vec3 assemble(vec3 p, int k, inout vec3 n) {
       subject=0.;
-      if (k==0) return p;
+      if (k==0) {
+        // Only the socket levers and their cams move on the board.
+        if (angles.x!=0.) {
+          mat2 cam=rotate2(-angles.x*smoothstep(travel.w,1.,opening[0]));
+          n.xz=cam*n.xz;
+          p.xz=pivot.xz+cam*(p.xz-pivot.xz);
+        }
+        return p;
+      }
       subject=1.-smoothstep(.38,1.34,abs(float(k)-inspection.y));
       float f=smoothstep(travel.w,1.,opening[k]);
       if (f>0.) {
@@ -81,10 +89,14 @@
       P=assemble(local+origin.xyz,group,N);
       if (surface.z==5.) {
         st.y=vertex.y*.5+.5;
-        float reach=1.-smoothstep(0.,.29,inspection.x);
-        P=origin.xyz+placement[group].xyz+local;
-        P.y+=st.y*reach*(placement[group+1].y-placement[group].y);
-        if (reach<=0.) P=vec3(0.,-.5,0.);
+        // Keep both ferrules seated as the layers move apart. Withdraw the
+        // contacts before the first individual plate leaves the stack.
+        float span=placement[group+1].y-placement[group].y;
+        float reach=(1.-smoothstep(0.,.07,inspection.x))*smoothstep(0.,.13,span);
+        P=origin.xyz+mix(placement[group].xyz,placement[group+1].xyz,st.y);
+        P.xz+=local.xz*reach;
+        P.y+=local.y;
+        if (reach<=.001) P=vec3(0.,-.5,0.);
       }
       paint=pigment;
       props=surface;
@@ -201,7 +213,7 @@
           emit+=vec3(.14,.053,.012)*wave;
           emit+=vec3(.15,.049,.012)*streak(gap-.15,.34);
         }
-        if(mode==1 || mode==3 || mode==6) {
+        if(mode==1 || mode==3 || mode==6 || mode==7) {
           // Object-space metal grain stays attached during rotation. Two
           // lengths of machining marks plus a much finer satin texture.
           vec2 uv=materialPoint.xz+materialPoint.y*vec2(.37,.88);
@@ -215,6 +227,15 @@
         } else if (mode==0) {
           vec2 uv=materialPoint.xz+materialPoint.y*vec2(.18,.7);
           col*=.88+.24*texture(noiseMap,uv*.43).r;
+        }
+        if(mode==7) {
+          // Polished chamfers and a long travelling reflection on the
+          // brushed upper face of the solid-gold monogram.
+          float plane=smoothstep(.89,.99,N.y);
+          float stripe=materialPoint.x+.35*materialPoint.z-1.56*sin(t*3.6);
+          float sheen=streak(stripe,.137)*.65+streak(stripe-.21,.43)*.52;
+          emit+=vec3(1.,.649,.29)*(.09+.08*plane+.23*ignition+.72*sheen+1.4*burst);
+          col*=.83+brushing*.28;
         }
         if(mode==6 && N.y>.95) {
           vec2 label=texture(printMap,st).rg;
@@ -250,8 +271,11 @@
         }
         if(mode==5) {
           float x=fract(st.y*.8+props.w-time*.86-progress*4.+.5)-.5;
-          emit=col*(.09+5.1*streak(x,.091));
-          col*=.17;
+          float h=min(st.y,1.-st.y);
+          float core=smoothstep(.116,.129,h);
+          emit=col*((.08+5.6*streak(x,.073))*core+1.1*streak(h-.072,.007));
+          vec3 plating=mix(vec3(.8,.47,.19),vec3(.61,.67,.76),step(.089,h));
+          col=mix(plating*(1.-.71*streak(h-.043,.006)),col*.19,core);
         }
       #endif
 
@@ -285,6 +309,25 @@
       env+=polished*(vec3(1.22,.89,.52)*edgeLight+vec3(.55,.86,1.36)*sideLight)*
         (.056+2.*bevel)*(.31+.69*sat(refl.y+.4));
       env+=vec3(.53,.71,.94)*streak(refl.y-.13,.052+.11*rough)*bevel*polished;
+      // A narrow light behind the fixture glances off the edges of the
+      // socket, threads and bond loops. An opposing warm bounce picks up
+      // the rolled edges on the camera side as the package turns.
+      float grazing=smoothstep(.055,.48,1.-abs(n.y));
+      float rail=streak(refl.z+.76,.067+rough*.15)*sat(.86+refl.y);
+      float fill=streak(refl.z-.54,.086+.15*rough)*sat(.66+refl.y);
+      env+=grazing*polished*(vec3(.39,.81,1.51)*rail+vec3(1.34,.59,.16)*fill);
+      #ifndef TRACK
+        if (mode==3 || mode==7) {
+          // The broad softbox moves across the brushed cap at a shallow
+          // angle. Its edge separates the gold chamfers from the flat face.
+          float pos=dot(materialPoint.xz,vec2(.92,.46))+1.1*V.x+.7*V.z;
+          float u=pos-1.85*sin(.43*time+progress*16.-.42);
+          float wash=streak(u,.58)+.3*streak(u-.64,.1);
+          env+=vec3(.28,.56,1.)*wash*(.71+brushing*.6);
+          env+=vec3(1.3,.85,.52)*streak(u+.42,.055)*grazing;
+          base*=.89+.11*smoothstep(.15,1.4,abs(u));
+        }
+      #endif
       base+=env*tint*(.28+.82*metal+fresnel)*(.98-.66*rough)*ao*(1.-.85*onBoard)*(1.-.45*die);
       base+=vec3(.22,.38,.62)*fresnel*soft*(1.-onBoard);
       base+=vec3(.034,.105,.20)*max(0.,-n.z)*local;

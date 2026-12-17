@@ -82,6 +82,8 @@ The scene uses a 3840 × 2160 WebGL 2 canvas, rotated to 2160 × 3840 in portrai
 
 Each `piece` call in `js/chip-package.js` groups the subsequent solids and wiring around a pivot. The shared vertex transformation in `js/chip-shaders.js` keeps those parts, their contact paths and their shadows together. The four chapter entries in `js/chip-showcase.js` set the camera angles, framing, timing and text.
 
+The eight socket arms in `js/chip-socket.js` pivot on the board as the processor lifts. The first entry of the `opening` array drives these locks and the other four control the chip layers. In `js/chip-mesh.js`, each letter outline defines both the recessed seat and the beveled gold insert. The `tube` helper sweeps a round profile along the bond wires, springs and screw threads. These meshes use the same lighting and shadow passes as the rest of the package.
+
 The camera, layer positions and frame buffers are in `js/chip-showcase.js`. The board, package, die artwork, geometry and shaders are in the other `js/chip-*.js` files. The scene uses the shared animation loop and pause control in `js/main.js` and releases its large render targets off screen.
 
 ## Project animations

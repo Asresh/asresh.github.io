@@ -3,26 +3,63 @@
 (function () {
   'use strict';
   const { sin, cos, min, max, PI, hypot } = Math;
-  const finishes = ['plain','brushed','die','logo','pcb','bond','print'];
+  const finishes = ['plain','brushed','die','logo','pcb','bond','print','inlay'];
+  // One outline for the cutouts on the cap and the gold fitted into them.
+  // Face indices triangulate the two concave silhouettes in the same order
+  // as their machined perimeter (viewed from above).
+  const letters=[
+    {
+      outline:[[212,599],[367,307],[435,307],[590,599],[511,599],[480,537],
+        [347,537],[380,471],[448,471],[400,375],[291,599]],
+      face:[10,0,1, 1,2,3, 3,4,5, 5,6,7, 3,5,7, 3,7,8, 1,3,8, 1,8,9, 10,1,9]
+    },{
+      outline:[[516,307],[584,307],[584,405],[693,307],[790,307],[649,442],
+        [800,599],[704,599],[597,490],[567,518],[516,421]],
+      face:[10,0,1, 10,1,2, 2,3,4, 2,4,5, 10,2,5, 10,5,6, 6,7,8, 10,6,8, 10,8,9]
+    }
+  ];
 
   // A face is a grid with separate boundaries for the center and the rounded
   // edge. The vertex shader offsets normals after scaling to preserve the radius.
   function mesh(shape) {
-    const data = [];
+    // Share vertices across the repeated faces. Keeping the normals in
+    // the key preserves the sharp seams between flat and bevelled edges.
+    const data = [], elements=[], known=new Map();
     function grid(nx, ny, point) {
       let prev;
       for (let j=0; j<=ny; j++) {
         const row = [];
         for (let i=0; i<=nx; i++) {
-          row.push(point(i,j));
+          const v=point(i,j), key=v.join();
+          if (!known.has(key)) {
+            known.set(key,data.length/6);
+            data.push(...v);
+          }
+          row.push(known.get(key));
           if (i && j) {
-            data.push(...prev[i-1],...prev[i],...row[i],...prev[i-1],...row[i],...row[i-1]);
+            const a=prev[i-1], b=prev[i], c=row[i], d=row[i-1];
+            if (a!==b && b!==c) elements.push(a,b,c);
+            if (a!==d && d!==c) elements.push(a,c,d);
           }
         }
         prev = row;
       }
     }
-    if (shape === 2) {
+    if (shape === 3) {
+      // Revolve one end of a double-ended contact. The other half mirrors
+      // its socket, nickel ferrule and taper down to the conductor.
+      const end=[[0,1],[.026,1],[.035,.87],[.038,.73],[.088,.73],
+        [.091,.8],[.106,.8],[.119,.59],[.124,.33]];
+      const profile=end.concat([...end].reverse().map(([h,r])=>[1-h,r]));
+      grid(10,profile.length-1,(i,j)=>{
+        const x=cos(i*PI/5), z=sin(i*PI/5);
+        const [h,r]=profile[j];
+        const slope=j===0||j===profile.length-1?0:
+          (profile[j-1][1]-profile[j+1][1])*.034/(profile[j+1][0]-profile[j-1][0]);
+        const l=hypot(1,slope);
+        return [r*x,2*h-1,r*z,x/l,slope/l,z/l];
+      });
+    } else if (shape === 2) {
       grid(32,5,(i,j)=>{
         const x=cos(PI*i/16), z=sin(PI*i/16), r=j===0||j===5?0:1, side=j<3?-1:1;
         return [r*x,side,r*z,...(j===2||j===3?[x,0,z]:[0,side,0])];
@@ -38,7 +75,7 @@
         });
       }
     }
-    return new Float32Array(data);
+    return {data:new Float32Array(data),elements:new Uint16Array(elements)};
   }
 
   const rgb = color => {
@@ -47,7 +84,8 @@
   };
 
   function geometry() {
-    const solids = [[],[],[]], tracks = [];
+    const solids = [[],[],[],[]], tracks = [];
+    const vertices=[], indices=[];
     // Every solid and every point along its wiring receive the same rigid
     // transform. The four sections can break down independently on the GPU.
     let group, travel, crop;
@@ -68,6 +106,84 @@
     }
     function cylinder(x,y,z,r,h,m,bevel=min(.018,.15*min(r,h))) {
       add(2,x,y,z,r*2,h,r*2,m,0,min(bevel,h*.45,r*.45));
+    }
+    // Swept wires and cut metal have variable profiles. Reuse the solid
+    // shader's normal, finish, pivot and travel attributes for these meshes.
+    function surface(m) {
+      if (typeof m==='string') m={color:m};
+      const style=[0,0,0,group,...rgb(m.color),m.metal??.77,m.rough??.26,m.glow??0,
+        finishes.indexOf(m.finish||'plain'),m.phase??0,...travel];
+      return (p,n)=>{
+        const id=vertices.length/28;
+        vertices.push(...p,...n,...style);
+        return id;
+      };
+    }
+    function quad(a,b,c,d) { indices.push(a,b,c,a,c,d); }
+    const unit=v=>{const l=hypot(...v);return v.map(x=>x/l);};
+    const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
+    function tube(points,radius,m) {
+      const vertex=surface(m);
+      let axis,prev;
+      points.forEach((p,i)=>{
+        const a=points[max(i-1,0)],b=points[min(i+1,points.length-1)];
+        const dir=unit(b.map((x,k)=>x-a[k]));
+        // Transport the frame along the curve to avoid twisting at its apex.
+        if (!axis) axis=Math.abs(dir[1])<.9?[0,1,0]:[1,0,0];
+        const binormal=unit(cross(dir,axis));
+        axis=cross(binormal,dir);
+        const ring=[];
+        for(let j=0;j<8;j++) {
+          const angle=j*PI/4;
+          const n=axis.map((x,k)=>x*cos(angle)+binormal[k]*sin(angle));
+          ring.push(vertex(p.map((x,k)=>x+n[k]*radius),n));
+        }
+        if(prev) for(let j=0;j<8;j++) {
+          const k=(j+1)%8;
+          quad(prev[j],prev[k],ring[k],ring[j]);
+        }
+        prev=ring;
+      });
+    }
+    function inlay(y,width) {
+      const unitSize=width/1024;
+      const burnished={color:'#df9647',metal:.93,rough:.21,finish:'brushed'};
+      const gilt={color:'#ffd18b',metal:.94,rough:.17,finish:'inlay'};
+      const crown=surface(gilt);
+      for(const {outline,face} of letters) {
+        const sides=outline.map(([x,z],i)=>{
+          const [xx,zz]=outline[(i+1)%outline.length];
+          return unit([zz-z,0,x-xx]);
+        });
+        // Move each corner along the miter, so the chamfer stays the same
+        // width even where the arms of the letters meet at acute angles.
+        const miter=sides.map(([x,,z],i)=>{
+          const [a,,b]=sides.at(i-1), d=1+x*a+z*b;
+          return [(x+a)/d,(z+b)/d];
+        });
+        function rim(height,inset) {
+          return outline.map(([x,z],i)=>[
+            (x-512)*unitSize-inset*miter[i][0],y+height,
+            (z-512)*unitSize-inset*miter[i][1]
+          ]);
+        }
+        let prev=rim(0,.006);
+        function cut(height,inset,slope,finish) {
+          const ring=rim(height,inset), vertex=surface(finish);
+          sides.forEach(([x,,z],i)=>{
+            const j=(i+1)%ring.length,n=unit([x,slope,z]);
+            quad(vertex(prev[i],n),vertex(prev[j],n),vertex(ring[j],n),vertex(ring[i],n));
+          });
+          prev=ring;
+        }
+        cut(.012,0,-.5,burnished);
+        cut(.043,0,0,burnished);
+        cut(.048,.003,.6,gilt);
+        cut(.057,.015,1.333,gilt);
+        cut(.058,.020,5,gilt);
+        const cap=prev.map(p=>crown(p,[0,1,0]));
+        for(const i of face) indices.push(cap[i]);
+      }
     }
     // Joined strip with arc length interpolated per fragment. A pulse travels
     // at constant speed through the turns, regardless of the segment lengths.
@@ -99,25 +215,28 @@
         prev=pair;
       });
     }
-    const kit={box,cylinder,wire,layer,piece,uv};
+    const kit={box,cylinder,wire,layer,piece,uv,tube,inlay};
     box(0,-.10,0,130,.2,130,{color:'#101929',metal:.34,rough:.59,finish:'pcb'},0,0);
     window.ChipBoard(kit);
     layer(0);
     window.ChipPackage(kit);
+    window.ChipSocket(kit);
 
     // Contact-to-contact columns inside the exploded stack. Each starts at the
     // lower layer and ends at the next, so no column protrudes after closure.
-    const levels=[.16,.35,.51];
-    levels.forEach((y,l)=>{
+    const levels=[[.112,.252],[.322,.354],[.478,.514]];
+    levels.forEach(([bottom,top],l)=>{
       layer(l);
       for (let side=0;side<4;side++) for (let i=0;i<9;i++) {
         const a=(i-4)*.31, b=1.51-.03*l, sign=side<2?1:-1;
         const x=(side%2?a:b)*sign, z=(side%2?b:a)*sign;
         const phase=(.39*i+.71*side+.25*l)%1;
-        box(x,y,z,.014,.001,.014,{color:(side+i)%3?'#ff9844':'#7feaff',finish:'bond',phase},0,0);
+        const d=i%4===0?.073:.054;
+        add(3,x,(bottom+top)/2,z,d,top-bottom,d,{color:(side+i)%3?'#ff9844':'#7feaff',
+          metal:.85,rough:.21,finish:'bond',phase},0,0);
       }
     });
-    return {solids,tracks};
+    return {solids,tracks,vertices,indices};
   }
 
   // A custom cut-metal monogram. In the shader the red channel is the
@@ -166,11 +285,16 @@
       for(let i=0;i<7;i++) c.fillRect(79,376+12*i,10,4);
       c.restore();
     }
-    c.fillStyle='#ff0000';
-    const mark=new Path2D('M212 599 L367 307 H435 L590 599 H511 L480 537 H347 L380 471 H448 L400 375 L291 599 Z M516 307 H584 V405 L693 307 H790 L649 442 L800 599 H704 L597 490 L567 518 L516 421 Z');
+    const mark=new Path2D();
+    for (const {outline} of letters) {
+      mark.moveTo(...outline[0]);
+      for (const p of outline.slice(1)) mark.lineTo(...p);
+      mark.closePath();
+    }
+    c.fillStyle='#0000fb';
     c.lineJoin='round';
-    c.strokeStyle='#0000bd';
-    c.lineWidth=9;
+    c.strokeStyle='#0000f8';
+    c.lineWidth=11;
     c.stroke(mark);
     c.fill(mark);
     function lettering(text,x,y,size,tracking) {
@@ -182,6 +306,7 @@
         start+=c.measureText(ch).width+tracking;
       }
     }
+    c.fillStyle='#ff0000';
     lettering('ASRESH KURICHETI',509,689,34,10);
     c.fillStyle='#00ff00';
     c.beginPath();
@@ -197,7 +322,7 @@
   }
 
   window.ChipMesh = function (gl) {
-    const {solids,tracks}=geometry();
+    const {solids,tracks,vertices,indices}=geometry();
     function upload(data,sizes,offset,divisor) {
       const stride=sizes.reduce((a,b)=>a+b);
       gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -214,23 +339,39 @@
     const groups=solids.map((arr,i)=>{
       const vao=gl.createVertexArray();
       gl.bindVertexArray(vao);
-      const data=mesh(i);
+      const {data,elements}=mesh(i);
       upload(data,[3,3],0,0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,elements,gl.STATIC_DRAW);
       upload(new Float32Array(arr),[4,4,4,4,2,4,3,3,4],2,1);
-      return {vao,vertices:data.length/6,instances:arr.length/32};
+      return {vao,count:elements.length,instances:arr.length/32};
     });
     const wireVAO=gl.createVertexArray();
     gl.bindVertexArray(wireVAO);
     // Wires use the same piece attributes at locations 7–9 as the solids.
     upload(new Float32Array(tracks),[4,4,4,3,4,3,3,1],[0,1,2,3,7,8,9,10],0);
     const traceCount=tracks.length/26;
+    const profiles=gl.createVertexArray();
+    gl.bindVertexArray(profiles);
+    upload(new Float32Array(vertices),[3,3,4,4,4,4,3,3],[0,1,2,4,5,7,8,9],0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(indices),gl.STATIC_DRAW);
+    const indexCount=indices.length;
     gl.bindVertexArray(null);
     return {
       artwork,
       drawSolids() {
         for (const g of groups) {
           gl.bindVertexArray(g.vao);
-          gl.drawArraysInstanced(gl.TRIANGLES,0,g.vertices,g.instances);
+          gl.drawElementsInstanced(gl.TRIANGLES,g.count,gl.UNSIGNED_SHORT,0,g.instances);
+        }
+        if (indexCount) {
+          gl.bindVertexArray(profiles);
+          // Profile vertices are already in package coordinates.
+          gl.vertexAttrib4f(3,1,1,1,0);
+          gl.vertexAttrib2f(6,1,0);
+          gl.vertexAttrib4f(10,1,1,0,0);
+          gl.drawElements(gl.TRIANGLES,indexCount,gl.UNSIGNED_INT,0);
         }
       },
       drawTraces() {

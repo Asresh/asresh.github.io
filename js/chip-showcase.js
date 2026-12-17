@@ -40,6 +40,9 @@
     const side=aspect>=1.28;
     const lift=[0], opening=[0,0,0,0,0], placement=[0,0,0,0];
     const levels=[0,.275,.42,.606,.813];
+    // Clear the carrier before the first pins lift. On the return trip,
+    // the opposing levers turn back as the cap comes to rest.
+    opening[0]=ramp(.001,.044)*(1-ramp(.931,.961));
     let cursor=4;
     const heroYaw=-.35*(1-start)+.46*exp(-time*1.15)*(1-start);
     let yaw=mix(heroYaw,-.51,stack)+.36*start*(1-stack)-.73*reveal;
@@ -83,14 +86,27 @@
       // A tall display shows more above and below the subject. Extend the
       // rails at their ends so the parked layer clears the text in portrait.
       const clearance=side?0:max(1,4.6/aspect-2.2);
+      const parked=.75*max(0,abs(delta)-1.15);
       const offset=min(7.2,max(-7.2,delta*6.26))+
-        Math.sign(delta)*clearance*ease(.56,1,abs(delta));
+        Math.sign(delta)*(clearance*ease(.56,1,abs(delta))+parked);
       const hover=.039*sin(time*1.34+k)*opening[k];
       lift[k]=mix(base,stageY-levels[k]+offset*up[1]+hover,inspection);
       placement.push(inspection*offset*up[0],lift[k],inspection*offset*up[2],
         inspection*(spin+delta*.068+.082*sin(time*.79+k*.37)));
     }
     const center=[0,mix(.53+2.65*stack,stageY,inspection),0];
+    // On tall screens the long exit path of a lower layer can meet the
+    // socket. Raise the whole assembly together with its optical center,
+    // preserving the framing and keeping the substrate above the board.
+    if (inspection && lift[1]<.99) {
+      const gap=.99-lift[1];
+      const rise=gap<.48 ? gap*gap/.96 : gap-.24;
+      center[1]+=rise;
+      for(let k=1;k<=4;k++) {
+        lift[k]+=rise;
+        placement[4*k+1]+=rise;
+      }
+    }
     distance=mix(distance,13.2,inspection);
     span=mix(span,height*(side?1.075:1.48),inspection);
     width=mix(width,extent*(side?1.59:1.06),inspection);
@@ -432,7 +448,7 @@
           const image=poster.cloneNode();
           image.dataset.view=name;
           image.onload=()=>renderPosters(progress??1);
-          image.src='assets/chip-'+name+'.webp?v=3';
+          image.src='assets/chip-'+name+'.webp?v=4';
           views.at(-1).after(image);
           views.push(image);
         }

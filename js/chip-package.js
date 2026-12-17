@@ -173,6 +173,15 @@
         cylinder(a * sx, .289, 1.921 * sz, .048, .008, copper, .002);
         annulus(a * sx, .294, 1.921 * sz, .029, .017, recess);
       }
+      // The long ground return tracks the edge of the laminate, with
+      // tinned jumpers straddling it between the two tooling holes.
+      wire([[.21, 1.921], [.32, 2.031], [1.79, 2.031], [1.9, 1.921]]
+        .map(([u, v]) => [u * sx, v * sz]), .288, .019, copper);
+      for (let k = 0; k < 10; k++) {
+        const u = (.423 + k * .14) * sx;
+        box(u, .288, 2.031 * sz, .083, .007, .079, k % 3 ? bronze : gold, 0, 0);
+        box(u, .293, 2.031 * sz, .034, .005, .096, k % 3 ? tin : graphite, 0, 0);
+      }
     }
 
     // The intermediate copper foil separates into four castellated strips
@@ -189,6 +198,8 @@
         const u = (i - 11.5) * .13482;
         block(u, .292, 2.108, .057, .043, .022, i % 3 ? gold : copper);
         block(u, .299, 1.955, .057, .006, .127, i % 3 ? gold : nickel);
+        block(u, .303, 1.947, .032, .005, .072, i % 3 ? paleGold : titanium);
+        block(u, .301, 2.063, .023, .006, .094, i % 3 ? copper : tin);
       }
       trace([[-1.66, 1.877], [1.66, 1.877]], .301, .018, gold, routePulse(2, index, tone));
       for (const d of signs) {
@@ -246,6 +257,24 @@
         trace([[land, 1.246], [u, 1.333], [u, 1.423 + offset], [out, 1.423 + offset + Math.abs(out - u)],
           [out, 1.876]], .326, .022, i % 4 ? copper : gold, current);
         block(out, .33, 1.92, .081, .017, .141, gold);
+        // Paired ball-to-wedge bonds turn back over the edge bus. Keep
+        // the loops beyond the interposer's outer edge at 1.965.
+        if (i % 3 !== 1) {
+          const leg = i % 3 ? 1 : -1;
+          const toe = out + leg * .032;
+          const alloy = i % 6 === 2 ? tin : paleGold;
+          block(out, .339, 1.978, .045, .011, .043, alloy);
+          block(toe, .323, 2.069, .052, .012, .067, bronze);
+          block(toe, .33, 2.069, .039, .009, .044, alloy);
+          const rise = i % 6 === 2 ? .116 : .095;
+          const loop = [[0, .34, 1.978], [0, .386, 1.98], [.05, .417, 1.987],
+            [.18, .337 + rise, 2.002], [.42, .345 + rise, 2.023],
+            [.69, .335 + rise, 2.044], [.91, .404, 2.06], [1, .33, 2.069]];
+          g.tube(loop.map(([t, y, v]) => {
+            const [x, z] = turns[index](out + t * (toe - out), v);
+            return [x, y, z];
+          }), .0105, alloy);
+        }
       }
       stud(1.865, .33, 1.865, .085, .024, gold, .005);
       stud(1.865, .343, 1.865, .045, .004, recess);
@@ -258,14 +287,10 @@
         trace([[1.824 * d, 2.033], [1.945 * d, 2.033], [2.033 * d, 1.945]],
           .32, .012, paleGold);
       }
-      for (let i = -8; i <= 8; i++) {
-        const u = i * .202;
-        if (i % 4 === 0) {
-          block(u, .322, 2.034, .067, .01, .067, copper, 0, quarter / 2);
-          block(u, .328, 2.034, .034, .004, .034, recess, 0, quarter / 2);
-        } else {
-          block(u, .32, 2.067, .099, .006, .016, i % 2 ? titanium : gold);
-        }
+      for (let i = 0; i < 8; i++) {
+        const u = (i - 3.5) * 3 * .107 * 1.26;
+        block(u, .322, 2.048, .067, .01, .067, copper, 0, quarter / 2);
+        block(u, .328, 2.048, .034, .004, .034, recess, 0, quarter / 2);
       }
       trace([[1.24, 1.373], [1.373, 1.373], [1.743, 1.743], [1.743, 1.807]], .328, .021, gold);
       trace([[1.334, 1.22], [1.473, 1.22], [1.824, 1.571], [1.824, 1.723]], .329, .017, copper);
@@ -288,8 +313,18 @@
           annulus(vx, .336, vz, .023, .016, gold);
         }
         box(xx, .3355, zz, .147, .005, .147, recess, 0, 0);
-        box(xx, .342, zz, .13, .015, .13, normal ? gold : tin, 0, .0065);
-        if (!normal) annulus(xx, .350, zz, .034, .012, graphite);
+        box(xx, .34, zz, .13, .011, .13, normal ? bronze : titanium, 0, .005);
+        // Raised pressure lands and tin inspection targets finish flush
+        // with one another under the interposer in the closed package.
+        box(xx, .346, zz, .113, .005, .113, normal ? gold : tin, 0, 0);
+        if (normal) {
+          for (const d of signs) {
+            box(xx + sx * d * .033, .349, zz, .014, .0018, .083, paleGold, 0, 0);
+          }
+        } else {
+          annulus(xx, .349, zz, .035, .014, graphite);
+          box(xx, .349, zz, .031, .0018, .031, copper, quarter / 2, 0);
+        }
       }
     }
     g.piece();
@@ -298,7 +333,19 @@
     // through-silicon vias. Each has its own plate, plated barrels and caps.
     layer(2);
     g.piece(0, -.851, .074, -.142, .072, .059, 0, .39, 0, .034);
-    plate(3.86, .35, .372, bronze, .007);
+    // The underside comes into view when the upper stack swings back over
+    // the camera. Seat each land opposite its pressure pad on the substrate.
+    plate(3.86, .358, .372, bronze, .006);
+    plate(3.75, .355, .36, mask, .002);
+    for (let i=-6;i<6;i++) for (let j=-6;j<6;j++) {
+      box((i+.5)*.221,.353,(j+.5)*.221,.138,.006,.138,(i+j)%4?gold:tin,0,0);
+    }
+    edges((block)=>{
+      block(0,.354,1.787,3.55,.004,.022,copper);
+      for(let i=-6;i<=6;i++) {
+        block(.24*i,.353,1.543,.074,.006,.34,i%2?bronze:gold);
+      }
+    });
     plate(3.92, .369, .405, graphite, .012);
     plate(3.738, .404, .407, recess, 0);
     edges((block, stud, trace, index) => {
@@ -401,13 +448,20 @@
         const xx = x + a * .183, zz = z + b * .183;
         const witness = a === 0 && b === 0;
         const plating = witness ? nickel : (a + b) % 2 ? gold : copper;
-        cylinder(xx, .459, zz, .045, .101, plating, .006);
-        box(xx, .417, zz, .116, .015, .116, bronze, 0, .004);
-        // Dark circular bores contrast with the polished copper crown.
-        // The central alignment post has a solid nickel cap instead.
-        if (!witness) annulus(xx, .510, zz, .024, .019, recess);
-        box(xx, .425, zz, .097, .003, .097, tin, 0, 0);
-        if (witness) cylinder(xx, .505, zz, .033, .01, center ? ice : amber, .002);
+        box(xx, .417, zz, .116, .015, .116, bronze, 0, 0);
+        box(xx, .425, zz, .102, .005, .102, tin, 0, 0);
+        if (witness) {
+          cylinder(xx, .463, zz, .048, .082, nickel, .006);
+          cylinder(xx, .505, zz, .033, .01, center ? ice : amber, .002);
+        } else {
+          // The contact sits below the flanged rim. The hole has real
+          // depth, so its inner wall occludes the tip at a grazing angle.
+          cylinder(xx, .451, zz, .041, .058, plating, .004);
+          annulus(xx, .428, zz, .048, .015, gold);
+          g.tube([[xx, .473, zz], [xx, .509, zz]], .054, plating);
+          g.tube([[xx, .479, zz], [xx, .509, zz]], .024, recess);
+          annulus(xx, .509, zz, .039, .033, (a + b) % 2 ? paleGold : copper);
+        }
       }
     }
 
@@ -419,12 +473,12 @@
       g.piece(nx * .787, -.193, nz * .787, .069, .338 * nz, -.338 * nx,
         1.663 * nx, .446, 1.663 * nz, .057 + index * .034);
       block(0, .414, 1.67, w, .022, .59, gold, .008);
-      block(0, .439, 1.662, w - .024, .031, .573, ceramic, .008);
-      block(0, .461, 1.592, index % 2 ? 2.748 : 3.61, .016, .432, copper, .005);
+      block(0, .434, 1.662, w - .024, .025, .573, ceramic, .008);
+      block(0, .457, 1.592, index % 2 ? 2.748 : 3.61, .024, .432, copper, .005);
       block(0, .474, 1.579, index % 2 ? 2.748 : 3.556, .012, .403, recess, .005);
       block(0, .438, 1.949, w - .125, .011, .008, copper);
       for (let j = -12; j <= 12; j++) {
-        const u = j * (index % 2 ? .112 : .117);
+        const u = j * (index % 2 ? .109 : .117);
         const major = j % 6 === 0;
         const start = u * .884;
         trace([[start, 1.371], [start, 1.47], [u, 1.47 + Math.abs(u - start) + .012], [u, 1.746]],
@@ -433,6 +487,11 @@
         block(u, .483, 1.743, .052, .008, .061, major ? paleGold : bronze);
         if (major) block(u, .488, 1.743, .024, .004, .024, graphite, 0, quarter / 2);
         block(u, .438, 1.951, major ? .071 : .044, .027, .009, major ? tin : bronze);
+        // Exposed test pads under the lifting ruler wrap onto vertical
+        // castellations along the outer edge of the timing board.
+        block(u, .449, 1.878, major ? .066 : .033, .007, .144, major ? tin : copper);
+        block(u, .46, 1.931, major ? .071 : .045, .025, .033, major ? gold : bronze);
+        block(u, .473, 1.931, major ? .052 : .028, .004, .026, major ? tin : gold);
       }
       g.piece(nx * .87, .565, nz * .87, -.045, .537 * nz, -.537 * nx,
         1.866 * nx, .472, 1.866 * nz, .023 * index);
@@ -470,7 +529,17 @@
     const blueGlass = { color: '#13324a', rough: .22, metal: .48 };
     const rhodium = metal('#72a8b1', .24, .72);
     g.piece(0, -.94, 0);
-    plate(3.68, .51, .53, gold, .008);
+    // Matching back contacts align with the fifteen columns of via barrels.
+    plate(3.68, .519, .53, gold, .005);
+    plate(3.61, .516, .521, graphite, .002);
+    for(let i=-7;i<=7;i++) for(let j=-7;j<=7;j++) {
+      const align = i%5===0 && j%5===0;
+      box(i*.183,.513,j*.183,.109,.006,.109,align?nickel:copper,0,0);
+    }
+    edges((block)=>{
+      block(0,.515,1.597,2.8,.004,.103,bronze);
+      for(let i=-6;i<=6;i++) block(.22*i,.513,1.597,.123,.005,.174,gold);
+    });
     plate(3.762, .528, .582, ceramic, .018);
     plate(3.72, .579, .59, copper, .004);
     plate(3.674, .589, .601, graphite, .005);
@@ -561,6 +630,14 @@
     // Offset each UV by its actual kerf to preserve the closed floorplan.
     const dieSize = 2.76, hub = dieSize / 8, wing = (dieSize - hub) / 2;
     const pitch = (wing + hub) / 2;
+    // Use the same reticle for every step, including lifted memory banks.
+    // Mapping from world position rather than stretching the full texture
+    // keeps the exposed metal buses registered to both sides of every cut.
+    function dieFace(x, z, w, d, bottom, top) {
+      g.uv(w/dieSize, d/dieSize, .5+(x-w/2)/dieSize, .5+(z-d/2)/dieSize);
+      box(x, (bottom+top)/2, z, w, top-bottom, d, silicon, 0, .0023);
+      g.uv();
+    }
     for (let i = -1; i <= 1; i++) {
       for (let j = -1; j <= 1; j++) {
         const x = i * pitch, z = j * pitch;
@@ -590,23 +667,113 @@
           box(u, .632, v, .054, .002, .054, center ? ice : n%3 ? gold : rhodium, quarter/2, 0);
           box(u, .633, v, .019, .001, .019, graphite, quarter/2, 0);
         });
-        g.piece(i * (compute ? .878 : .389), up, j * (compute ? .77 : .386),
-          i * j * .072, .168 - .034 * j, -.052 - .078 * i, x, .653, z, delay);
+        const dx = i * (compute ? .878 : .389), dz = j * (compute ? .77 : .386);
+        const yaw = i * j * .072, tilt = .168 - .034 * j, roll = -.052 - .078 * i;
+        // In the open view, lift the floorplan along the tilted tile normal.
+        // Follow assemble()'s pitch, roll, yaw order. All tiers share the
+        // original hinge and easing so the stack closes in reverse order.
+        const {sin, cos} = Math;
+        const ax = -sin(roll)*cos(tilt), az = sin(tilt);
+        const normalX = cos(yaw)*ax + sin(yaw)*az;
+        const normalY = cos(roll)*cos(tilt);
+        const normalZ = cos(yaw)*az - sin(yaw)*ax;
+        function tier(rise) {
+          g.piece(dx + normalX*rise, up + normalY*rise, dz + normalZ*rise,
+            yaw, tilt, roll, x, .653, z, delay);
+        }
+        tier(0);
         grid((u, v) => box(u, .637, v, .055, .007, .055, gold, quarter/2, 0));
-        // Each slice has its own back metal, copper edge and passivation rim.
-        box(x, .645, z, w, .01, d, graphite, 0, .003);
-        box(x, .652, z, w, .005, d, gold, 0, 0);
-        box(x, .659, z, w, .01, d, bronze, 0, .003);
-        const tw = w - .007, td = d - .007;
-        g.uv(tw/dieSize, td/dieSize, .5+(x-tw/2)/dieSize, .5+(z-td/2)/dieSize);
-        box(x, .671, z, tw, .016, td, silicon, 0, .003);
-        g.uv();
+        // Leave .021 for relief without raising the closed top above .679.
+        box(x, .6425, z, w, .005, d, graphite, 0, .002);
+        box(x, .647, z, w, .004, d, gold, 0, 0);
+        box(x, .651, z, w, .004, d, bronze, 0, .0015);
+        dieFace(x, z, w-.007, d-.007, .653, .658);
         if (compute) {
           for (let m = -3; m <= 3; m++) {
             const offset = m * .152;
             const mat = m ? copper : i === j ? ice : amber;
             box(x + offset, .648, z + j*d/2, .065, .017, .005, mat, 0, 0);
             box(x + i*w/2, .648, z + offset, .005, .017, .065, mat, 0, 0);
+          }
+        }
+
+        // The texture rotates the upper left quadrant and the left bridge
+        // clockwise. Convert their 2048-unit rectangles to package geometry.
+        const turn = [[0,1,1], [0,0,2], [3,3,2]][j+1][i+1];
+        const texel = dieSize/2048;
+        const point = (u,v) => turns[(4-turn)%4]((u-1024)*texel, (v-1024)*texel);
+        function rect(a, b, width, height) {
+          const [u,v] = point(a+width/2, b+height/2);
+          return [u, v, (turn%2 ? height : width)*texel, (turn%2 ? width : height)*texel];
+        }
+        function pad(a, b, width, height, mat) {
+          const [u,v,s,t] = rect(a,b,width,height);
+          box(u,.6625,v,s,.009,t,mat,0,0);
+        }
+        function bank(a,b,width,height,rise,backing) {
+          const [u,v,s,t] = rect(a,b,width,height);
+          tier(0);
+          box(u,.6595,v,s,.003,t,recess,0,0);
+          tier(rise*.5);
+          box(u,.663,v,s-.002,.004,t-.002,backing,0,0);
+          tier(rise);
+          box(u,.667,v,s,.004,t,blueGlass,0,0);
+          dieFace(u,v,s-.004,t-.004,.669,.679);
+        }
+        if (compute) {
+          // Match the non-square quadrant scale in chip-die.js. Split the
+          // SRAM, clock tree and arithmetic arrays around the bus corridors.
+          const sx = 696/798, sz = 696/760;
+          const cell = (u,v,s,t,rise,mat) =>
+            bank(150+u*sx,150+v*sz,s*sx,t*sz,rise,mat);
+          for (let k=0; k<4; k++) cell(0,k*192,174,161,.049,rhodium);
+          for (const row of [0,412]) {
+            cell(198,row,171,345,.065,copper);
+            cell(386,row+4,158,116,.108,gold);
+            cell(552,row+3,235,70,.052,rhodium);
+            cell(681,row+81,106,108,.052,rhodium);
+            cell(383,row+202,222,141,.076,copper);
+            cell(621,row+198,173,145,.108,gold);
+          }
+          tier(0);
+          // Live traces occupy the two open channels between banks.
+          const route = path => path.map(([u,v]) => point(150+u*sx,150+v*sz));
+          wire(route([[186,8],[186,754]]),.659,.008,gold,
+            {phase:turn*.25, speed:.75, hue:'amber'});
+          wire(route([[198,362],[403,362],[426,385],[797,385]]),.659,.009,rhodium,
+            {phase:turn*.25, speed:.81, hue:'ice'});
+          for (let k=0; k<5; k++) {
+            const a=150+k*144;
+            // Edge registers stay on the die as the taller blocks lift.
+            for (const [u,v,s,t] of [[a,42,135,91],[42,a,91,135]]) {
+              const [cu,cv,wc,dc] = rect(u,v,s,t);
+              dieFace(cu,cv,wc,dc,.658,.671);
+            }
+            for (let n=0; n<5; n++) {
+              const pin = 47+k*18;
+              if (turn || k+n>3) pad(pin,47+n*18,9,9,gold);
+            }
+          }
+          for (let k=0; k<14; k++) {
+            const u=154+k*50, mat=k%3 ? gold : rhodium;
+            pad(u,850,22,10,mat);
+            pad(850,u,10,22,mat);
+          }
+        } else if (center) {
+          for (let n=0; n<4; n++) {
+            bank(936+n%2*99,936+(n>>1)*99,77,77,.088,gold);
+          }
+        } else {
+          bank(43,940,152,168,.068,rhodium);
+          for (const v of [939,1077]) bank(209,v,164,32,.041,copper);
+          for (const v of [939,1071]) bank(626,v,173,38,.041,copper);
+          tier(0);
+          for (let n=0; n<8; n++) pad(815,945+21*n,39,12,n%2 ? rhodium : gold);
+          // Power pair above the through bus, terminating at the switch.
+          for (const s of signs) {
+            const path = [[208,1024+s*16],[423,1024+s*16],[442,1024+s*35],[795,1024+s*35]];
+            wire(path.map(([u,v]) => point(u,v)), .659, .006, gold,
+              {phase: turn*.25, speed:.67, hue:s<0 ? 'ice' : 'amber'});
           }
         }
       }
@@ -866,7 +1033,13 @@
           block(u, .924 + i * .0006, 1.759, .087, .004, .026, recess, .001, angle);
         }
         stud(u, .821, 1.759, .034, .16, titanium, .005);
-        for (let k = 0; k < 5; k++) stud(u, .756 + k * .027, 1.759, .043, .011, nickel, .004);
+        // A continuous helical thread moves rigidly with the rotating head.
+        const helix=[];
+        for (let k = 0; k <= 80; k++) {
+          const a = Math.PI*k/8;
+          helix.push([x+.036*Math.cos(a), .749+k*.0017, z+.036*Math.sin(a)]);
+        }
+        g.tube(helix,.007,nickel);
       });
     });
 
@@ -879,6 +1052,42 @@
     plate(3.126, .916, .926, recess, .004);
     box(0, .901, 0, 3.08, .084, 3.08,
       { color: '#242b37', metal: .76, rough: .3, finish: 'logo' }, 0, .032);
+    g.inlay(.942,3.08);
+
+    // Pocketed side vents. Each blade has a dark heel and a bright rolled
+    // lip. The lid can be seen through the open slots at grazing angles.
+    for (const sx of signs) for (const sz of signs) {
+      const x=sx*1.288, z=sz*.324;
+      box(x,.946,z,.127,.01,.48,recess,0,.004);
+      box(x,.952,z,.096,.004,.444,bronze,0,0);
+      box(x,.955,z,.087,.004,.437,recess,0,0);
+      for (let j=-4;j<=4;j++) {
+        const v=z+j*.046;
+        box(x,.972,v,.118,.035,.023,graphite,sz*.18,.006);
+        box(x,.989,v,.107,.004,.013,titanium,sz*.18,0);
+      }
+      for (const d of signs) {
+        box(x+d*.063,.963,z,.026,.041,.518,graphite,0,.008);
+        box(x+d*.064,.984,z,.01,.003,.481,d===sx?nickel:bronze,0,0);
+        box(x,.965,z+d*.241,.112,.041,.032,titanium,0,.007);
+      }
+
+      // A stepped land follows the two right-angle turns of each engraved
+      // corner. Sockets at the bend locate the polished cover strip.
+      const path=[[.302,1.313],[.576,1.313],[.77,1.119],[1.112,1.119],
+        [1.201,1.03],[1.201,.764]].map(([u,v])=>[sx*u,sz*v]);
+      wire(path,.945,.048,recess);
+      wire(path,.946,.032,bronze);
+      const conduit=path.map(([u,v])=>[u,.956,v]);
+      g.tube(conduit,.0125,titanium);
+      for (const j of [0,3,5]) {
+        const [u,v]=path[j];
+        cylinder(u,.953,v,.046,.019,recess,.003);
+        cylinder(u,.966,v,.034,.016,gold,.003);
+        cylinder(u,.975,v,.02,.004,graphite,.001);
+        box(u,.978,v,.021,.003,.005,nickel,quarter*.5*sx*sz,0);
+      }
+    }
 
     // Scribed corner brackets, pin-one fiducial, and a short status register.
     // Preserve the full central field for the renderer's engraved AK mark.
