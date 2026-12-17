@@ -51,32 +51,22 @@
   }
 
   /* ---------------------------------------------------------------
-     2) Stagger the hero and reveal sections and individual cards.
+     2) Stagger the hero and reveal sections. Keep artwork visible on entry.
   --------------------------------------------------------------- */
   if ('IntersectionObserver' in window) {
     var revealObserver = new IntersectionObserver(function (entries) {
-      var cardCounts = new Map();
       entries.forEach(function (entry) {
         var item = entry.target;
-        if (!entry.isIntersecting || item.hidden || !item.classList.contains('reveal-pending')) return;
-
-        var delay = '';
-        if (item.classList.contains('project-card')) {
-          var grid = item.parentElement;
-          var count = cardCounts.get(grid) || 0;
-          delay = Math.min(count, 2) * 55 + 'ms';
-          cardCounts.set(grid, count + 1);
-        }
-        showReveal(item, !reducedMotion.matches && !item.contains(document.activeElement), delay);
+        if (!entry.isIntersecting || !item.classList.contains('reveal-pending')) return;
+        showReveal(item, !reducedMotion.matches && !item.contains(document.activeElement));
       });
     });
 
-    function showReveal(item, animate, delay) {
+    function showReveal(item, animate) {
       revealObserver.unobserve(item);
       item.classList.remove('reveal-pending', 'reveal-in');
       if (!animate) return;
 
-      if (delay) item.style.setProperty('--reveal-delay', delay);
       item.classList.add('reveal-in');
     }
 
@@ -89,7 +79,7 @@
       if (item) showReveal(item, false);
     }
 
-    document.querySelectorAll('.reveal:not(.projects-grid), .projects-grid .project-card').forEach(function (item) {
+    document.querySelectorAll('.reveal:not(.projects-grid)').forEach(function (item) {
       item.classList.add('reveal-pending');
       revealObserver.observe(item);
     });
@@ -115,55 +105,80 @@
   var projectModels = new Map();
   var pictureFrame = 0;
   var motionPaused = false;
+  var viewer = document.querySelector('.model-viewer');
+  var viewerStage = viewer.querySelector('.viewer-stage');
+  var enlarged = null;
+  var orbit = 0;
+  var pointerX = null;
 
-  function scrollProgress(position, distance) {
-    return Math.max(0, Math.min(1, position / distance)).toFixed(3);
-  }
+  var elapsed = 0;
+  var lastFrame = null;
+  var dirty = true;
+  function clamp(value) { return Math.max(0, Math.min(1, value)); }
 
-  function updatePictures() {
+  function updatePictures(now) {
     pictureFrame = 0;
+    if (document.hidden) return;
     var animate = projectMotionQuery.matches && !motionPaused;
+    // Use full frame rate on scroll and cap ambient motion at 30 fps.
+    if (!dirty && lastFrame !== null && now - lastFrame < 32) {
+      pictureFrame = requestAnimationFrame(updatePictures);
+      return;
+    }
+    if (animate && lastFrame !== null) elapsed += Math.min(100, now - lastFrame) / 1000;
+    lastFrame = now;
+    dirty = false;
     var viewport = window.innerHeight;
+    if (enlarged) {
+      enlarged.draw(.5, elapsed, viewerStage.clientWidth, viewerStage.clientHeight, orbit);
+      if (animate) pictureFrame = requestAnimationFrame(updatePictures);
+      else lastFrame = null;
+      return;
+    }
     var poses = [];
-    // Read bounds together and only update the artwork that is on screen.
+    var running = false;
     visiblePreviews.forEach(function (stage) {
-      var scene = pinnedScenes.get(stage);
-      var bounds = (scene ? scene.track : stage).getBoundingClientRect();
-      var progress = scrollProgress(viewport - bounds.top, viewport + bounds.height);
-      var pinnedProgress = null;
-      if (scene) {
-        var frame = scene.frame.getBoundingClientRect();
-        var travel = bounds.height - frame.height;
-        if (travel > 1) pinnedProgress = scrollProgress(frame.top - bounds.top, travel);
+      var pin = pinnedScenes.get(stage);
+      var bounds = stage.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      var track = pin ? pin.track.getBoundingClientRect() : null;
+      var model = projectModels.get(stage);
+      if (!model) {
+        if (animate && pin) {
+          var travel = track.height - bounds.height;
+          var progress = travel > 1 ? clamp((bounds.top - track.top) / travel) : 0;
+          pin.track.style.setProperty(pin.property, progress.toFixed(4));
+          pin.track.toggleAttribute('data-scene-caption', progress >= pin.captionThreshold);
+        }
+        return;
       }
-      poses.push({ stage: stage, progress: progress, scene: scene, pinnedProgress: pinnedProgress });
+      var onScreen = bounds.bottom > 0 && bounds.top < viewport;
+      running = running || onScreen;
+      if (!onScreen && model.active) return;
+      // The camera traverses the whole visible interval including time spent sticky.
+      var extra = pin ? Math.max(0, track.height - pin.frame.getBoundingClientRect().height) : 0;
+      var position = clamp((viewport - (track || bounds).top) / (viewport + bounds.height + extra));
+      if (animate || model.progress === undefined) model.progress = animate ? position : .5;
+      poses.push({ model: model, progress: model.progress,
+        width: stage.clientWidth, height: stage.clientHeight });
     });
     poses.forEach(function (pose) {
-      if (animate && pose.scene) {
-        var sceneProgress = pose.pinnedProgress || '0';
-        pose.scene.track.style.setProperty(pose.scene.property, sceneProgress);
-        pose.scene.track.toggleAttribute('data-scene-caption', Number(sceneProgress) >= pose.scene.captionThreshold);
-      }
-      var model = projectModels.get(pose.stage);
-      if (!model) return;
-
-      if (animate) {
-        pose.stage.style.setProperty('--picture-progress', pose.progress);
-        pose.stage.classList.add('project-preview-visible');
-      }
+      var model = pose.model;
       if (!model.active) {
         model.active = window.PortfolioModels.create(model.options);
         if (!model.active) return;
         model.picture.appendChild(model.active.element);
       }
-      var modelProgress = animate ? Number(pose.pinnedProgress || pose.progress) : .5;
-      model.active.draw(modelProgress);
+      model.active.draw(pose.progress, elapsed, pose.width, pose.height);
     });
+    if (animate && running) pictureFrame = requestAnimationFrame(updatePictures);
+    else lastFrame = null;
   }
 
   function queuePictureUpdate() {
-    if (!pictureFrame && visiblePreviews.size) {
-      pictureFrame = window.requestAnimationFrame(updatePictures);
+    dirty = true;
+    if (!pictureFrame && (visiblePreviews.size || enlarged) && !document.hidden) {
+      pictureFrame = requestAnimationFrame(updatePictures);
     }
   }
 
@@ -175,7 +190,6 @@
           visiblePreviews.add(stage);
         } else {
           visiblePreviews.delete(stage);
-          stage.classList.remove('project-preview-visible');
           var model = projectModels.get(stage);
           if (model && model.active) {
             model.active.element.remove();
@@ -193,6 +207,7 @@
     }, { passive: true });
     window.addEventListener('resize', queuePictureUpdate, { passive: true });
     window.addEventListener('pageshow', queuePictureUpdate);
+    document.addEventListener('visibilitychange', queuePictureUpdate);
 
     var motionPreference = 'portfolio-project-motion';
     try {
@@ -201,7 +216,7 @@
       // Keep the control usable when storage is unavailable.
     }
 
-    var motionButtons = Array.prototype.map.call(document.querySelectorAll('.project-subject, .showcase-controls'), function (subject) {
+    var motionButtons = Array.prototype.map.call(document.querySelectorAll('.project-subject, .showcase-controls, .viewer-motion'), function (subject) {
       var button = document.createElement('button');
       button.type = 'button';
       button.className = 'project-motion-toggle';
@@ -232,13 +247,63 @@
     applyMotionPreference();
   }
 
-  function watchModel(stage, heading, tags, featured) {
+  // Native dialog handles focus return, tab trapping and Escape. Use one
+  // enlarged canvas and suspend rendering of everything underneath it.
+  viewer.querySelector('.viewer-close').addEventListener('click', function () { viewer.close(); });
+  viewer.addEventListener('click', function (event) {
+    if (event.target === viewer) viewer.close();
+  });
+  viewer.addEventListener('close', function () {
+    enlarged = null;
+    pointerX = null;
+    viewerStage.replaceChildren();
+    queuePictureUpdate();
+  });
+  viewer.addEventListener('keydown', function (event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    orbit += event.key === 'ArrowRight' ? .2 : -.2;
+    queuePictureUpdate();
+  });
+  viewerStage.addEventListener('pointerdown', function (event) {
+    if (!event.isPrimary) return;
+    viewerStage.setPointerCapture(event.pointerId);
+    pointerX = event.clientX;
+  });
+  viewerStage.addEventListener('pointermove', function (event) {
+    if (pointerX === null || !viewerStage.hasPointerCapture(event.pointerId)) return;
+    orbit -= (event.clientX - pointerX) * 5 / viewerStage.clientWidth;
+    pointerX = event.clientX;
+    queuePictureUpdate();
+  });
+  viewerStage.addEventListener('lostpointercapture', function () { pointerX = null; });
+
+  function addExpandButton(stage, options) {
+    if (!viewer.showModal) return;
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'model-expand';
+    button.title = 'Expand 3D view';
+    button.setAttribute('aria-label', 'Expand 3D view of ' + options.title);
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/></svg>';
+    button.addEventListener('click', function () {
+      enlarged = window.PortfolioModels.create(Object.assign({}, options, {featured:true}));
+      if (!enlarged) return;
+      orbit = 0;
+      viewerStage.appendChild(enlarged.element);
+      viewer.querySelector('#model-title').textContent = options.title;
+      viewer.showModal();
+      queuePictureUpdate();
+    });
+    stage.removeAttribute('aria-hidden');
+    stage.appendChild(button);
+  }
+
+  function watchModel(stage, heading, featured) {
     var section = stage.closest('section');
     var sectionId = section ? section.id : 'rtl';
     var title = heading.textContent.trim();
-    var tagNames = Array.prototype.map.call(tags, function (tag) {
-      return tag.textContent.trim();
-    });
     var seed = 2166136261;
     (sectionId + ':' + title).split('').forEach(function (character) {
       seed ^= character.charCodeAt(0);
@@ -253,8 +318,9 @@
     projectModels.set(stage, {
       picture: picture,
       active: null,
-      options: { section: sectionId, title: title, tags: tagNames, seed: seed >>> 0, featured: featured }
+      options: { section: sectionId, title: title, seed: seed >>> 0, featured: featured }
     });
+    addExpandButton(stage, projectModels.get(stage).options);
     previewObserver.observe(stage);
   }
 
@@ -268,7 +334,7 @@
       figure.className = 'project-art';
       figure.setAttribute('aria-hidden', 'true');
       card.prepend(figure);
-      watchModel(figure, heading, card.querySelectorAll('.card-tech li'), false);
+      watchModel(figure, heading, false);
     });
 
     document.querySelectorAll('.featured-visual').forEach(function (stage) {
@@ -276,8 +342,8 @@
       var frame = stage.closest('.featured-frame');
       var heading = frame && frame.querySelector('.featured-title');
       if (!track || !heading) return;
-      pinnedScenes.set(stage, { track: track, frame: frame, property: '--featured-progress', captionThreshold: .61 });
-      watchModel(stage, heading, frame.querySelectorAll('.tech-list li'), true);
+      pinnedScenes.set(stage, { track: track, frame: frame });
+      watchModel(stage, heading, true);
     });
   }
 

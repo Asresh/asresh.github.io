@@ -818,54 +818,18 @@ body {
 
 
 
-/* Project models and their independently moving backgrounds. */
+/* Keep the artwork at full size throughout the camera move. */
 .project-art {
-  --card-drift: 1;
-  --card-ambient: #684633;
   position: relative;
   flex: none;
-  height: clamp(182px, 22vw, 236px);
+  width: 100%;
+  aspect-ratio: 1.4;
+  background: #10182b;
   margin: 0;
-  border-bottom: 1px solid #463429;
-  background: #181411;
 }
 
-.project-card:nth-child(even) .project-art { --card-drift: -1; }
-#verification .project-art { --card-ambient: #38585f; }
-#codesign .project-art { --card-ambient: #655835; }
-#comparch .project-art { --card-ambient: #5d465a; }
-#ai .project-art { --card-ambient: #3e5472; }
-#aisystems .project-art { --card-ambient: #375a57; }
-
-.project-preview {
-  perspective: 640px;
-  overflow: hidden;
-  overflow: clip;
-  isolation: isolate;
-}
-
-.project-art::before {
-  content: '';
-  position: absolute;
-  inset: -13%;
-  z-index: -1;
-  background:
-    radial-gradient(ellipse at 55% 45%, var(--card-ambient), transparent 69%),
-    linear-gradient(90deg, #ffe1c41a 1px, transparent 1px) center / 26px 26px,
-    linear-gradient(#ffe1c41a 1px, transparent 1px) center / 26px 26px;
-  pointer-events: none;
-}
-
-.project-picture { position: relative; }
-
-.project-art .project-picture {
-  position: absolute;
-  inset: 8% 0;
-  width: min(94%, 324px);
-  margin-inline: auto;
-}
-
-.portfolio-model {
+.project-preview { overflow: hidden; isolation: isolate; }
+.project-picture, .portfolio-model {
   position: absolute;
   inset: 0;
   display: block;
@@ -874,25 +838,37 @@ body {
   pointer-events: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  html:not(.project-motion-paused) .project-art.project-preview-visible {
-    --card-camera: clamp(0, calc((var(--picture-progress) - .12) * 1.6), 1);
-    --card-travel: calc(var(--card-camera) - .5);
-  }
-
-  html:not(.project-motion-paused) .project-art.project-preview-visible::before {
-    transform: translate3d(calc(26px * var(--card-drift) * var(--card-travel)), calc(34px * var(--card-travel)), 0)
-      scale(calc(.93 + .22 * var(--card-camera)));
-  }
-
-  html:not(.project-motion-paused) .project-art.project-preview-visible .project-picture {
-    transform:
-      translate3d(calc(-40px * var(--card-drift) * var(--card-travel)), calc(-26px * var(--card-travel)), 0)
-      rotateX(calc(-40deg * var(--card-travel)))
-      rotateY(calc(40deg * var(--card-drift) * var(--card-travel)))
-      scale(calc(.61 + .5 * var(--card-camera)));
-  }
+.project-models-ready .project-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto 1fr auto;
+  align-content: start;
 }
+.project-models-ready .project-card[hidden] { display: none; }
+.project-models-ready .project-art { grid-column: 1 / -1; grid-row: 1; }
+.project-models-ready .card-folder { display: none; }
+.project-models-ready .card-top {
+  grid-area: 2 / 2;
+  align-self: start;
+  padding: 20px 18px 0 0;
+}
+.project-models-ready .card-title {
+  grid-area: 2 / 1;
+  margin: 18px 8px 12px 20px;
+  overflow-wrap: anywhere;
+}
+.project-models-ready .card-desc {
+  grid-area: 3 / 1 / 4 / -1;
+  margin-inline: 20px;
+  overflow-wrap: anywhere;
+}
+.project-models-ready .card-desc:last-child { margin-bottom: 22px; }
+.project-models-ready .card-tech {
+  grid-area: 4 / 1 / 5 / -1;
+  padding: 16px 20px 21px;
+  gap: 5px 12px;
+}
+.project-models-ready .card-link { position: relative; z-index: 1; }
 
 /* Roadmap.sh-inspired product palette and layout */
 body { background:#f7f3eb; color:#6b4e3a; }
@@ -1173,9 +1149,7 @@ body { background:#f7f3eb; color:#6b4e3a; }
     gap: 16px;
   }
 
-  .project-art {
-    height: clamp(175px, 49vw, 248px);
-  }
+  .project-art { aspect-ratio: 1.32; }
 }
 
 @media (max-width: 600px) and (prefers-reduced-motion: no-preference) {

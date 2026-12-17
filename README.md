@@ -71,3 +71,11 @@ Content for the four generated sections lives in [`data/projects.json`](data/pro
 ## Credits
 
 Layout and visual language adapted from [Brittany Chiang's v4](https://v4.brittanychiang.com), used with attribution.
+
+## Project animations
+
+Each card and featured build has a scene keyed by its section ID and displayed title. Look in `js/scenes-rtl.js` for RTL, `js/scenes-logic.js` for verification and architecture, and `js/scenes-systems.js` for AI and co-design. When renaming a project, update its scene key too. A newly synced title gets an animated datapath until its custom scene is added.
+
+Scene functions use the primitives in `js/project-models.js`. Positive Y points up. Time `t` combines elapsed seconds with scroll travel and `p` gives scroll progress from 0 to 1. The illustrations show how each project works. Their timing is illustrative.
+
+The page shares one WebGL 2 renderer and falls back to Canvas 2D. Open a scene with its expand button and drag or press the left and right arrow keys to rotate it. Escape closes the viewer. Pause applies across the page, and reduced motion disables automatic movement.

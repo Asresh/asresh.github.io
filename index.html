@@ -22,9 +22,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="css/styles.css?v=20261211-uhd-models" />
-  <link rel="stylesheet" href="css/showcase.css?v=20261211-uhd-models" />
-  <link rel="stylesheet" href="css/featured-motion.css?v=20261211-uhd-models" />
+  <link rel="stylesheet" href="css/styles.css?v=20261217-kinetic" />
+  <link rel="stylesheet" href="css/showcase.css?v=20261217-kinetic" />
+  <link rel="stylesheet" href="css/featured-motion.css?v=20261217-kinetic" />
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to Content</a>
@@ -2473,7 +2473,21 @@
   <p class="footer-credit">Designed &amp; built by Asresh Kuricheti</p>
 </footer>
 
-<script src="js/project-models.js?v=20261211-uhd-models"></script>
-<script src="js/main.js?v=20261211-uhd-models"></script>
+<dialog class="model-viewer" aria-labelledby="model-title">
+  <div class="viewer-stage"></div>
+  <div class="viewer-tools">
+    <h2 id="model-title"></h2>
+    <div class="viewer-motion"></div>
+    <button type="button" class="viewer-close" autofocus aria-label="Close enlarged view">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
+    </button>
+  </div>
+</dialog>
+
+<script src="js/project-models.js?v=20261217-kinetic"></script>
+<script src="js/scenes-rtl.js?v=20261217-kinetic"></script>
+<script src="js/scenes-logic.js?v=20261217-kinetic"></script>
+<script src="js/scenes-systems.js?v=20261217-kinetic"></script>
+<script src="js/main.js?v=20261217-kinetic"></script>
 </body>
 </html>
