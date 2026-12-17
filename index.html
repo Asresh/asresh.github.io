@@ -23,15 +23,15 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="css/styles.css?v=20261217-uhd-guide" />
-  <link rel="stylesheet" href="css/showcase.css?v=20261217-silicon" />
+  <link rel="stylesheet" href="css/showcase.css?v=20261217-anatomy" />
   <link rel="stylesheet" href="css/featured-motion.css?v=20261217-uhd-guide" />
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to Content</a>
 
-<header id="header" class="header">
+<header id="header" class="header over-chip">
   <nav class="nav" aria-label="Primary">
-    <a href="#hero" class="logo" aria-label="Home — Asresh Kuricheti">
+    <a href="#build-showcase" class="logo" aria-label="Home — Asresh Kuricheti">
       <svg viewBox="0 0 84 96" width="42" height="48" aria-hidden="true">
         <polygon
           stroke="currentColor" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"
@@ -102,38 +102,21 @@
 </aside>
 
 <main id="content">
-  <!-- ============ HERO ============ -->
-  <section id="hero" class="hero">
-    <p class="overline reveal">Hi, my name is</p>
-    <h1 class="hero-name reveal">Asresh Kuricheti.</h1>
-    <h2 class="hero-tagline reveal">I build across hardware and software.</h2>
-    <p class="hero-blurb reveal">
-      I'm an all-around engineer who works across <strong>hardware and software</strong> — from FPGA RTL,
-      design verification, and board-level device drivers to Linux networking, eBPF observability, and
-      distributed TCP systems. I'm currently pursuing opportunities in both <strong>high-speed networking</strong>
-      and <strong>AI/LLM networking</strong>, where reliable data movement depends on the full stack working together.
-    </p>
-    <div class="hero-actions reveal">
-      <a href="#build-showcase" class="btn btn-lg">See what I've built</a>
-      <p class="hero-meta">
-        <span class="dot" aria-hidden="true"></span>
-        <span>
-          Hardware &amp; Software Systems Engineer &nbsp;&middot;&nbsp; San Jose, CA &nbsp;&middot;&nbsp;
-          MS Computer Engineering, NC State
-        </span>
-      </p>
-    </div>
-  </section>
-
-  <section id="build-showcase" class="build-showcase" aria-labelledby="showcase-heading">
+  <section id="build-showcase" class="build-showcase" aria-labelledby="showcase-heading" aria-describedby="chip-description">
     <div class="showcase-stage">
-      <img class="showcase-board" src="assets/chip-processor.webp" width="3840" height="2160"
+      <p id="chip-description" hidden>The processor opens to reveal a heat spreader, a silicon die, an interposer and a substrate. Scrolling rotates each layer and separates its components, then reassembles and powers up the chip.</p>
+      <img class="showcase-board" src="assets/chip-processor.webp?v=2" fetchpriority="high" width="3840" height="2160"
         alt="" decoding="async" />
       <div class="showcase-annotations" aria-hidden="true">
         <span class="showcase-label">Heat spreader</span>
         <span class="showcase-label">Silicon die</span>
         <span class="showcase-label">Interposer</span>
         <span class="showcase-label">Substrate</span>
+      </div>
+      <div class="chip-detail" aria-hidden="true">
+        <span></span>
+        <strong></strong>
+        <p></p>
       </div>
       <div class="showcase-copy">
         <h2 id="showcase-heading">From logic to live systems.</h2>
@@ -145,7 +128,31 @@
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v17M5 13l7 7 7-7"/></svg>
           <span class="showcase-chapter">Scroll to explore</span>
         </div>
+        <a href="#hero" class="skip-intro">Skip intro <span aria-hidden="true">↓</span></a>
       </div>
+    </div>
+  </section>
+
+  <!-- ============ HERO ============ -->
+  <section id="hero" class="hero" tabindex="-1">
+    <p class="overline reveal">Hi, my name is</p>
+    <h1 class="hero-name reveal">Asresh Kuricheti.</h1>
+    <h2 class="hero-tagline reveal">I build across hardware and software.</h2>
+    <p class="hero-blurb reveal">
+      I'm an all-around engineer who works across <strong>hardware and software</strong> — from FPGA RTL,
+      design verification, and board-level device drivers to Linux networking, eBPF observability, and
+      distributed TCP systems. I'm currently pursuing opportunities in both <strong>high-speed networking</strong>
+      and <strong>AI/LLM networking</strong>, where reliable data movement depends on the full stack working together.
+    </p>
+    <div class="hero-actions reveal">
+      <a href="#rtl" class="btn btn-lg">See what I've built</a>
+      <p class="hero-meta">
+        <span class="dot" aria-hidden="true"></span>
+        <span>
+          Hardware &amp; Software Systems Engineer &nbsp;&middot;&nbsp; San Jose, CA &nbsp;&middot;&nbsp;
+          MS Computer Engineering, NC State
+        </span>
+      </p>
     </div>
   </section>
 
@@ -2513,12 +2520,12 @@
 <script src="js/guides-rtl.js?v=20261217-uhd-guide"></script>
 <script src="js/guides-logic.js?v=20261217-uhd-guide"></script>
 <script src="js/guides-systems.js?v=20261217-uhd-guide"></script>
-<script src="js/chip-board.js?v=20261217-silicon"></script>
-<script src="js/chip-package.js?v=20261217-silicon"></script>
-<script src="js/chip-die.js?v=20261217-silicon"></script>
-<script src="js/chip-mesh.js?v=20261217-silicon"></script>
-<script src="js/chip-shaders.js?v=20261217-silicon"></script>
-<script src="js/chip-showcase.js?v=20261217-silicon"></script>
-<script src="js/main.js?v=20261217-silicon"></script>
+<script src="js/chip-board.js?v=20261217-anatomy"></script>
+<script src="js/chip-package.js?v=20261217-anatomy"></script>
+<script src="js/chip-die.js?v=20261217-anatomy"></script>
+<script src="js/chip-mesh.js?v=20261217-anatomy"></script>
+<script src="js/chip-shaders.js?v=20261217-anatomy"></script>
+<script src="js/chip-showcase.js?v=20261217-anatomy"></script>
+<script src="js/main.js?v=20261217-anatomy"></script>
 </body>
 </html>

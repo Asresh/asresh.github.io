@@ -11,8 +11,13 @@
     uniform vec3 center;
     uniform vec4 lens;
     uniform vec2 shift;
-    uniform float lift[5];
-    uniform float setback;
+    uniform vec4 placement[5];
+    uniform float opening[5];
+    uniform vec2 inspection;
+    layout(location=7) in vec4 travel;
+    layout(location=8) in vec3 angles;
+    layout(location=9) in vec3 pivot;
+    flat out float subject;
     uniform bool depthOnly;
     vec4 project(vec3 p) {
       if (depthOnly) {
@@ -23,10 +28,28 @@
       float w=lens.z-q.z;
       return vec4(q.xy*lens.xy + w*shift, 1.020202*w-2.020202, w);
     }
-    vec3 anchor(vec3 p, int k) {
-      p.y+=lift[k];
-      if (k==4) p.z-=setback;
-      return p;
+    mat2 rotate2(float a) {
+      float c=cos(a),s=sin(a);
+      return mat2(c,s,-s,c);
+    }
+    // Local hinges are evaluated before each assembly moves on its own rail.
+    // The shadow, metal, and current paths share this exact transformation.
+    vec3 assemble(vec3 p, int k, inout vec3 n) {
+      subject=0.;
+      if (k==0) return p;
+      subject=1.-smoothstep(.38,1.34,abs(float(k)-inspection.y));
+      float f=smoothstep(travel.w,1.,opening[k]);
+      if (f>0.) {
+        mat2 rx=rotate2(angles.y*f), rz=rotate2(angles.z*f), ry=rotate2(-angles.x*f);
+        p-=pivot;
+        p.yz=rx*p.yz; p.xy=rz*p.xy; p.xz=ry*p.xz;
+        n.yz=rx*n.yz; n.xy=rz*n.xy; n.xz=ry*n.xz;
+        p+=pivot+travel.xyz*f;
+      }
+      mat2 turn=rotate2(-placement[k].w);
+      n.xz=turn*n.xz;
+      p.xz=turn*p.xz;
+      return p+placement[k].xyz;
     }
   `;
   const solid = head + projection + `
@@ -37,6 +60,7 @@
     layout(location=4) in vec4 pigment;
     layout(location=5) in vec4 surface;
     layout(location=6) in vec2 rotation;
+    layout(location=10) in vec4 crop;
     out vec3 P, N;
     out vec2 st;
     flat out vec4 paint, props;
@@ -45,14 +69,18 @@
       vec3 local=vertex*scale.xyz+(normal-vertex)*scale.w;
       mat2 turn=mat2(rotation.x,-rotation.y,rotation.y,rotation.x);
       st=.5+.5*local.xz/scale.xz;
+      st=st*crop.xy+crop.zw;
       local.xz=turn*local.xz;
-      P=anchor(local+origin.xyz,group);
-      if (surface.z==5.) {
-        st.y=vertex.y*.5+.5;
-        P.y=origin.y+mix(lift[group],lift[min(4,group+1)],st.y);
-      }
       N=normal;
       N.xz=turn*N.xz;
+      P=assemble(local+origin.xyz,group,N);
+      if (surface.z==5.) {
+        st.y=vertex.y*.5+.5;
+        float reach=1.-smoothstep(0.,.29,inspection.x);
+        P=origin.xyz+placement[group].xyz+local;
+        P.y+=st.y*reach*(placement[group+1].y-placement[group].y);
+        if (reach<=0.) P=vec3(0.,-.5,0.);
+      }
       paint=pigment;
       props=surface;
       gl_Position=project(P);
@@ -68,8 +96,8 @@
     flat out vec4 paint, props;
     flat out vec3 signal;
     void main() {
-      P=anchor(xyz.xyz,int(surface.z));
       N=vec3(0.,1.,0.);
+      P=assemble(xyz.xyz,int(surface.z),N);
       st=vec2(xyz.w/surface.w,surface.w);
       paint=pigment;
       props=surface;
@@ -86,6 +114,8 @@
     uniform vec3 eye, center;
     uniform vec4 light;
     uniform vec4 lens;
+    uniform vec2 inspection;
+    flat in float subject;
     in vec3 P, N;
     in vec2 st;
     flat in vec4 paint, props;
@@ -121,7 +151,7 @@
       vec3 cyan=vec3(.17,.79,1.);
       vec3 orange=vec3(1.,.39,.084);
       float distanceXZ=length(P.xz);
-      float wave=streak(distanceXZ-2.-max(0.,progress-.818)*62.,.95)*smoothstep(.803,.84,progress);
+      float wave=streak(distanceXZ-2.-max(0.,progress-.93)*124.,.95)*smoothstep(.92,.947,progress);
       float t=time*.085+progress*1.74;
       float sweep=sin(t*2.5);
       float brushing=0.;
@@ -223,8 +253,22 @@
       vec3 hdr=base*(1.-.40*die)+emit;
       float haze=smoothstep(4.,13.,distanceXZ);
       hdr=mix(hdr,vec3(.008,.017,.036),haze*.98);
+      // Keep the moving subject crisp. Let the board fall into the blue
+      // distance behind it, even looking straight down at a chiplet.
+      float isolation=inspection.x*subject;
+      float away=inspection.x*(1.-subject);
+      // Sweep light across exposed copper contacts, alternating cool signal
+      // lines with warm reflections from the heat spreader.
+      float copper=smoothstep(.16,.38,paint.r-paint.b)*isolation;
+      float bandPos=dot(P.xz,vec2(.88,.47))-4.6*sin(time*.87+progress*19.);
+      hdr*=mix(vec3(1.),vec3(.97,.77,.52),copper);
+      vec3 strip=mix(vec3(.035,.51,1.),vec3(1.,.36,.036),smoothstep(2.7,3.8,inspection.y));
+      hdr+=strip*(1.87*streak(bandPos,.155)+.42*streak(bandPos,.52))*copper;
+      hdr=mix(hdr,vec3(.004,.011,.028)+hdr*.09,away);
+      hdr*=1.+.083*isolation;
       float focus=length(eye-P)-lens.z;
       float blur=smoothstep(lens.w,lens.w+4.2,abs(focus));
+      blur=max(blur,away*.91);
       pixel=vec4(hdr/(hdr+1.),blur);
     }
   `;
@@ -251,6 +295,7 @@
     uniform sampler2D image, highlights;
     uniform vec4 light;
     uniform vec2 viewport;
+    uniform vec2 inspection;
     uniform float minLod;
     in vec2 uv;
     out vec4 pixel;
@@ -266,9 +311,11 @@
       vec2 screen=(uv-.5)/viewport;
       float vignette=1.-smoothstep(.16,.82,length(screen))*.65;
       // A shaft of cool backlight gives depth to the gap above the board.
-      float rising=smoothstep(.18,.4,light.y)*(1.-smoothstep(.55,.68,light.y));
+      float rising=smoothstep(.04,.12,light.y)*(1.-smoothstep(.88,.94,light.y));
       vec2 shaft=(screen-vec2(.06,.37))*vec2(2.7,3.2);
       hdr+=vec3(.021,.085,.165)*exp(-dot(shaft,shaft))*rising;
+      vec2 bounce=(screen-vec2(.11,-.06))*vec2(2.8,2.3);
+      hdr+=vec3(.012,.033,.055)*exp(-dot(bounce,bounce))*inspection.x;
       hdr*=vignette;
       // Highlight shoulder leaves room for the live copper and optical bloom.
       vec3 mapped=hdr/(.86+hdr*.81);

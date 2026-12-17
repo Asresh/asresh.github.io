@@ -16,58 +16,105 @@
     return [right[0],up[0],back[0],right[1],up[1],back[1],right[2],up[2],back[2]];
   }
 
+  // The first and last poses belong to the full processor. Between them
+  // each assembly has its own viewing angle and time to separate and turn.
+  const chapters=[
+    {at:.228, title:'Heat spreader', line:'The copper plate carries heat away from the silicon.',
+      yaw:-.29, pitch:.64, span:6.95, width:8.36, sign:1},
+    {at:.388, title:'Silicon die', line:'Compute blocks exchange data across the on-chip network.',
+      yaw:.16, pitch:1.03, span:6.78, width:7.53, sign:-1},
+    {at:.548, title:'Interposer', line:'Fine copper connections carry signals between chiplets.',
+      yaw:-.32, pitch:.70, span:6.55, width:8.26, sign:1},
+    {at:.708, title:'Substrate', line:'Copper traces route power and signals to the board.',
+      yaw:.32, pitch:.52, span:6.52, width:8.41, sign:-1}
+  ];
+  const sweep=(at,p)=>ease(at-.054,at+.004,p);
+  const titles=['Scroll to explore','Inside the processor',...chapters.map(s=>s.title),'Reassembly','System online'];
   function shot(p,time,aspect,pointer,mobile) {
     const ramp=(a,b)=>ease(a,b,p);
-    const opening=ramp(0,.23);
-    const stack=ramp(.16,.42)*(1-ramp(.57,.704));
-    const detail=ramp(.56,.688)*(1-ramp(.694,.816));
-    const reveal=ramp(.772,.966);
-    const arc=ramp(.25,.64);
-    const lift=[0];
-    for (let k=1;k<=4;k++) {
-      const open=ramp(.29-.027*k,.47-.015*k);
-      const close=ramp(.699+.012*k,.794+.012*k);
-      lift[k]=[0,.96,1.94,3.02,4.52][k]*open*(1-close);
-    }
-    const lid=ramp(.503,.619)*(1-ramp(.738,.826));
-    lift[4]+=lid*4.8;
-    const setback=lid*1.74;
-    const yaw=.71-1.04*opening+.055*stack-.49*arc+1.06*ramp(.47,.72)-.64*ramp(.745,1)
-      +.04*sin(time*.47)+pointer[0]*.075;
-    const pitch=.57+.49*opening-.79*stack+.052*detail-.21*ramp(.712,.835)
-      +.021*sin(time*.63)+pointer[1]*.04;
+    const start=ramp(.003,.055);
+    const stack=ramp(.029,.122)*(1-ramp(.887,.954));
+    const reveal=ramp(.929,1);
+    const inspection=ramp(.168,.238)*(1-ramp(.818,.883));
+    const depth=ease(.89,1.58,aspect);
+    const side=aspect>=1.28;
+    const lift=[0], opening=[0,0,0,0,0], placement=[0,0,0,0];
+    const levels=[0,.275,.42,.606,.813];
+    let cursor=4;
+    const heroYaw=-.35*(1-start)+.46*exp(-time*1.15)*(1-start);
+    let yaw=mix(heroYaw,-.51,stack)+.36*start*(1-stack)-.73*reveal;
+    yaw+=.12*ramp(.10,.19)*stack;
+    let pitch=mix(.815-.27*exp(-time*1.24)*(1-start)+.23*start,.278,stack)-.205*reveal;
+    let span=mix(6.93-1.32*start,8.85,stack);
+    let width=mix(6.63-.25*start,7.81,stack);
+    let distance=mix(12.7,16.6,stack);
+    let panX=mobile?0:-.064*stack*depth;
+    let panY=mix(-.032,.046,stack);
+
+    // Follow the selected layer with a small continuous orbit. Neighboring
+    // layers enter from below and clear the frame above along the camera's up
+    // axis, keeping a direct sightline even during the near-overhead die shot.
+    let azimuth=0,angle=0,height=0,extent=0,spin=0;
+    chapters.forEach((scene,index)=>{
+      const k=4-index, age=p-scene.at;
+      const enter=index?sweep(scene.at,p):1;
+      if (index) cursor-=enter;
+      const orbit=clamp((age+.005)/.134);
+      const turn=scene.sign*(orbit-.65);
+      const open=clamp((age+.003)/.078);
+      opening[k]=open*(1-ramp(scene.at+.119,scene.at+.17));
+      azimuth=mix(azimuth,scene.yaw+.44*turn,enter);
+      angle=mix(angle,scene.pitch+.21*(.58-orbit),enter);
+      height=mix(height,scene.span-(1-open)*1.28,enter);
+      extent=mix(extent,scene.width-(1-open)*1.82,enter);
+      spin=mix(spin,-.47*turn,enter);
+    });
+    yaw=mix(yaw,azimuth,inspection)+.043*sin(time*.57)+pointer[0]*.086;
+    pitch=mix(pitch,angle,inspection)+.023*sin(time*.72)+pointer[1]*.054;
     const back=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)];
     const right=[cos(yaw),0,-sin(yaw)];
     const up=cross(back,right);
-    const center=[0,.53+lift[3]*.82+detail*.67,0];
-    const distance=13.2+3.1*stack-2.4*detail;
+    const stageY=6.9+.58*(cursor-1);
+    for (let k=1;k<=4;k++) {
+      const explode=ramp(.068-.011*k,.147-.006*k);
+      const close=ramp(.88+.005*k,.925+.005*k);
+      const base=[0,.99,2.05,3.23,4.75][k]*explode*(1-close);
+      const delta=k-cursor;
+      // A tall display shows more above and below the subject. Extend the
+      // rails at their ends so the parked layer clears the text in portrait.
+      const clearance=side?0:max(1,4.6/aspect-2.2);
+      const offset=min(7.2,max(-7.2,delta*6.26))+
+        Math.sign(delta)*clearance*ease(.56,1,abs(delta));
+      const hover=.039*sin(time*1.34+k)*opening[k];
+      lift[k]=mix(base,stageY-levels[k]+offset*up[1]+hover,inspection);
+      placement.push(inspection*offset*up[0],lift[k],inspection*offset*up[2],
+        inspection*(spin+delta*.068+.082*sin(time*.79+k*.37)));
+    }
+    const center=[0,mix(.53+2.65*stack,stageY,inspection),0];
+    distance=mix(distance,13.2,inspection);
+    span=mix(span,height*(side?1.075:1.48),inspection);
+    width=mix(width,extent*(side?1.59:1.06),inspection);
+    panX=mix(panX,side?.151:0,inspection);
+    panY=mix(panY,side?.045:-.064,inspection);
+    span=mix(span,mobile?11.85:mix(12.6,8.28,depth),reveal);
+    span=max(span,mix(width,mobile?7.48:12.85,reveal)/aspect);
+    panX=mix(panX,mobile?0:mix(.245,.213,depth),reveal);
+    panY=mix(panY,mobile?.247:.013,reveal);
     const eye=back.map((v,i)=>v*distance+center[i]);
     const camera=basis(right,up,back);
-    const depth=mobile?1.:ease(.89,1.58,aspect);
-    // Keep the framing independent of the canvas backing resolution. The
-    // 16:9 UHD sensor is cropped by CSS on displays with a different ratio.
-    let span=mix(8.25,5.9,opening);
-    span=mix(span,8.66,stack);
-    span=mix(span,4.08,detail);
-    span=mix(span,mobile?11.85:mix(12.6,8.28,depth),reveal);
-    const width=mix(7.7,6.42,opening)+stack*1.35-detail*1.43;
-    span=max(span,mix(width,mobile?7.48:12.85,reveal)/aspect);
-    const panX=mobile?0:mix(.245,.213,depth)*reveal-.064*stack*depth;
-    const panY=mix(.078,-.022,ramp(.01,.185))+.063*stack+.073*detail+
-      (mobile?.27:.033)*reveal;
     const sensor=aspect>=1?16/9:9/16;
     const viewport=[min(1,aspect/sensor),min(1,sensor/aspect)];
     const focal=2*distance/span;
     const lens=[focal*viewport[0]/aspect,focal*viewport[1],distance,
-      mix(1.69,3.33,stack)-.71*detail];
+      mix(1.62,3.48,stack)];
     const shift=[2*panX*viewport[0],2*panY*viewport[1]];
     const project=world=>{
       const v=world.map((x,i)=>x-center[i]);
       const zoom=distance/(distance-dot(v,back))/span;
       return [.5+panX+zoom*dot(v,right)/aspect,.5-panY-zoom*dot(v,up)];
     };
-    return {camera,center,lens,eye,shift,lift,setback,viewport,project,
-      light:[time,p,ramp(.76,.86),exp(-(((p-.837)/.019)**2))]};
+    return {camera,center,lens,eye,shift,lift,placement,opening,inspection:[inspection,cursor],viewport,project,
+      light:[time,p,ramp(.918,.951),exp(-(((p-.945)/.011)**2))]};
   }
 
   function engine(canvas) {
@@ -101,7 +148,7 @@
       }
       const params={};
       gl.useProgram(program);
-      for (const name of ['camera','center','lens','shift','light','eye','viewport','minLod','setback','lift[0]','depthOnly']) {
+      for (const name of ['camera','center','lens','shift','light','eye','viewport','minLod','placement[0]','opening[0]','inspection','depthOnly']) {
         params[name]=gl.getUniformLocation(program,name);
       }
       uniforms.set(program,params);
@@ -205,8 +252,9 @@
       gl.uniform2fv(u.shift,pose.shift);
       gl.uniform2fv(u.viewport,pose.viewport);
       gl.uniform1f(u.minLod,pose.minLod);
-      gl.uniform1fv(u['lift[0]'],pose.lift);
-      gl.uniform1f(u.setback,pose.setback);
+      gl.uniform4fv(u['placement[0]'],pose.placement);
+      gl.uniform1fv(u['opening[0]'],pose.opening);
+      gl.uniform2fv(u.inspection,pose.inspection);
       gl.uniform1i(u.depthOnly,program===shadow);
     }
     let oldLift='';
@@ -224,7 +272,7 @@
         bloom.resize(w/4,h/4);
       }
       gl.enable(gl.DEPTH_TEST);
-      const state=pose.lift.join(',');
+      const state=pose.placement.concat(pose.opening).join(',');
       if (state!==oldLift) {
         gl.bindFramebuffer(gl.FRAMEBUFFER,cast);
         gl.viewport(0,0,2048,2048);
@@ -267,7 +315,7 @@
     const labels=[...stage.querySelectorAll('.showcase-label')];
     const portrait=matchMedia('(max-aspect-ratio: 89/100)');
     const chapter=stage.querySelector('.showcase-chapter');
-    const names=['Scroll to explore','Inside the processor','Silicon die','System online'];
+    const panel=stage.querySelector('.chip-detail');
     let graphics, failed=false, progress, last=null, clock=0, timer;
     function sleep() {
       last=null;
@@ -288,15 +336,16 @@
     // if WebGL is unavailable or the browser loses the graphics context.
     const poster=stage.querySelector('.showcase-board');
     const views=[poster];
-    const transitions=[['layers',.242,.363],['silicon',.53,.65],['power',.758,.853]];
+    const transitions=[['layers',.04,.12],['lid',.177,.257],['silicon',.337,.409],
+      ['interposer',.497,.569],['substrate',.657,.729],['layers',.82,.884],['power',.9,.956]];
     function renderPosters(p) {
-      poster.style.transform='scale('+mix(1,1.12,ease(.03,.36,p))+')';
+      poster.style.transform='scale('+mix(1,1.10,ease(0,.1,p))+')';
       if (views.length===1) {
         for (const [name] of transitions) {
           const image=poster.cloneNode();
           image.dataset.view=name;
           image.onload=()=>renderPosters(progress??1);
-          image.src='assets/chip-'+name+'.webp';
+          image.src='assets/chip-'+name+'.webp?v=2';
           views.at(-1).after(image);
           views.push(image);
         }
@@ -307,7 +356,8 @@
         const [,a,b]=transitions[i-1];
         const alpha=image.naturalWidth?ease(a,b,p):0;
         image.style.opacity=alpha*(1-cover);
-        image.style.transform='scale('+(1.035+.035*sin((p-a)*12))+')';
+        const turn=i>1&&i<6?sin((p-b)*21-.55)*(i%2?1:-1):0;
+        image.style.transform='scale('+(1.036+.03*sin((p-b)*22))+') rotate('+(turn*1.32)+'deg)';
         cover=max(cover,alpha);
       }
       poster.style.opacity=1-cover;
@@ -332,19 +382,30 @@
       const travel=box.height-bounds.height;
       const active=animate && travel>1;
       const onScreen=bounds.top<innerHeight && bounds.bottom>0;
-      const lead=bounds.height*.36;
-      const target=active?clamp((lead-box.top)/(travel+lead)):1;
+      const paused=!animate && document.documentElement.classList.contains('project-motion-paused');
+      const target=active?clamp(-box.top/travel):paused?(progress??0):1;
       const dt=last===null?0:min(.09,(now-last)/1000);
       if (active) clock+=dt;
       const reset=failed || !active || progress===undefined || last===null || abs(target-progress)>.38;
       progress=reset?target:mix(progress,target,1-exp(-dt*17));
       if (abs(target-progress)<.00025) progress=target;
       last=active && onScreen?now:null;
-      for (let i=0;i<2;i++) pointer[i]=active?mix(pointer[i],aim[i],1-exp(-dt*5)):0;
+      if (active) for (let i=0;i<2;i++) pointer[i]=mix(pointer[i],aim[i],1-exp(-dt*5));
 
-      const part=progress<.282?0:progress<.592?1:progress<.779?2:3;
-      if (chapter.textContent!==names[part]) chapter.textContent=names[part];
-      const caption=ease(.815,.943,progress);
+      const index=chapters.filter(item=>progress>item.at-.021).length-1;
+      const part=progress<.093?0:progress>=.945?7:progress>=.847?6:index+2;
+      if (chapter.textContent!==titles[part]) chapter.textContent=titles[part];
+      const info=chapters[index];
+      const age=info?progress-info.at:-1;
+      const visibility=ease(-.021,.007,age)*(1-ease(.109,.138,age));
+      if (info && panel.dataset.section!==String(index)) {
+        panel.dataset.section=index;
+        panel.querySelector('span').textContent='0'+(index+1)+' / 04';
+        panel.querySelector('strong').textContent=info.title;
+        panel.querySelector('p').textContent=info.line;
+      }
+      panel.style.setProperty('--focus',visibility.toFixed(3));
+      const caption=ease(.948,.99,progress);
       track.style.setProperty('--showcase-progress',progress.toFixed(4));
       track.style.setProperty('--caption',caption.toFixed(4));
       track.toggleAttribute('data-scene-caption',caption>.54);
@@ -360,7 +421,7 @@
         pose.minLod=max(.16,Math.log2(ratio)-.42);
         if (!graphics.draw(pose,bounds.width>=bounds.height)) { fallback(); return false; }
         stage.classList.add('has-chip');
-        const opacity=ease(.313,.385,progress)*(1-ease(.50,.546,progress));
+        const opacity=ease(.102,.132,progress)*(1-ease(.168,.193,progress));
         stage.style.setProperty('--annotation',opacity.toFixed(3));
         if (opacity>0 && bounds.width>840 && bounds.width/bounds.height>1.21) {
           labels.forEach((label,i)=>{

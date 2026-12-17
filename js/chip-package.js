@@ -90,20 +90,109 @@
       block(2.014, .155, 2.014, .112, .009, .022, nickel, 0, index * .43);
     });
 
-    // 1. Laminated carrier, plated post grid and exposed fanout.
+    // 1. Laminated carrier. The planes peel apart along the same axis as
+    // the package, while the pin banks and contact tiles fan out around it.
     layer(1);
-    contacts((x, z, row, col) => {
-      box(x, .2, z, .074, .08, .074, (row + col) % 5 ? gold : copper, 0, 0);
+    const routePulse = (i, offset, hue) => ({
+      phase: (i * .063 + offset * .197 + 1) % 1, speed: .83, hue
     });
-    plate(4.15, .237, .251, gold, .005);
-    plate(4.22, .25, .284, mask, .013);
-    plate(4.208, .282, .293, copper, .004);
+
+    // Split the post grid into twelve banks, leaving the underside well
+    // clear. Derive the contacts from the same pin map used by the socket.
+    const pinBank = new Map();
+    contacts((x, z, row, col) => {
+      const i = col < 6 ? -2 : col < 10 ? -1 : col < 14 ? 1 : 2;
+      const j = row < 6 ? -2 : row < 10 ? -1 : row < 14 ? 1 : 2;
+      const id = i * 10 + j;
+      if (!pinBank.has(id)) pinBank.set(id, {i, j, pins: []});
+      pinBank.get(id).pins.push({x, z, row, col});
+    });
+    for (const {i, j, pins} of pinBank.values()) {
+      const sx = Math.sign(i), sz = Math.sign(j);
+      const px = sx * (Math.abs(i) === 2 ? 1.316 : .376);
+      const pz = sz * (Math.abs(j) === 2 ? 1.316 : .376);
+      const corner = Math.abs(i * j) === 4;
+      const spread = n => Math.sign(n) * (Math.abs(n) === 1 ? .149 : corner ? .69 : .973);
+      const drop = (corner ? -1.022 : -.997) + .046 * sx;
+      g.piece(spread(i), drop, spread(j), sx * sz * .131, .225, -.148 * sx,
+        px, .215, pz, .052 + .012 * (i + j));
+      for (const {x, z, row, col} of pins) {
+        const signal = (row + col) % 5;
+        box(x, .213, z, .074, .106, .074, signal ? gold : copper, 0, .007);
+        box(x, .25, z, .112, .021, .112, signal ? bronze : nickel, 0, .004);
+        box(x, .264, z, .097, .009, .097, signal ? gold : titanium, 0, 0);
+      }
+    }
+
+    // Four glass-epoxy laminates. Interior traces are only exposed when
+    // the copper planes lift. Each quadrant carries two parallel bundles.
+    for (const sx of signs) for (const sz of signs) {
+      const x = 1.055 * sx, z = 1.055 * sz;
+      g.piece(sx * .441, -.442 - .045 * sz, sz * .375, .088 * sx * sz,
+        .069, .117 * sx, x, .272, z, .144 + .027 * sx);
+      box(sx * 1.038, .244, sz * 1.038, 2.074, .014, 2.074, gold, 0, .005);
+      box(x, .267, z, 2.108, .034, 2.108, mask, 0, .01);
+      box(x, .285, z, 1.896, .003, 1.896, graphite, 0, 0);
+
+      for (let i = 0; i < 12; i++) {
+        const v = .214 + i * .122;
+        const jog = .485 + .067 * i;
+        const d = .203 + .009 * i;
+        const path = [[.19, v], [jog, v], [jog + d, v + d], [1.92, v + d]];
+        const pulse = i % 3 === 1 ? routePulse(i, sx + sz, sx > 0 ? 'amber' : 'ice') : null;
+        wire(path.map(([u, w]) => [sx * u, sz * w]), .288, .036, i % 2 ? copper : gold, pulse);
+        for (const [u, w] of [path[0], path[3]]) {
+          box(sx * u, .289, sz * w, .098, .007, .079, gold, 0, 0);
+        }
+      }
+      for (const a of [.21, 1.9]) {
+        cylinder(a * sx, .289, 1.921 * sz, .048, .008, copper, .002);
+      }
+    }
+
+    // The intermediate copper foil separates into four castellated strips
+    // and four exposed combs of conductive lines below the solder mask.
+    edges((block, stud, trace, index) => {
+      const [nx, nz] = turns[index](0, 1);
+      const tone = index % 2 ? 'ice' : 'amber';
+      g.piece(nx * .676, .083 + nz * .043, nz * .676, .036,
+        .63 * nz, -.63 * nx, 1.95 * nx, .29, 1.95 * nz, .031 * index);
+      const w = index % 2 ? 3.604 : 4.208;
+      block(0, .2885, 1.956, w, .011, .296, copper, .004);
+      block(0, .296, 1.956, w - .04, .004, .213, recess);
+      for (let i = 0; i < 24; i++) {
+        const u = (i - 11.5) * .13482;
+        block(u, .292, 2.108, .057, .043, .022, i % 3 ? gold : copper);
+        block(u, .299, 1.955, .057, .006, .127, i % 3 ? gold : nickel);
+      }
+      trace([[-1.66, 1.877], [1.66, 1.877]], .301, .018, gold, routePulse(2, index, tone));
+      g.piece(.106 * nx, -.016, .106 * nz, -.09, .035 * nz, -.035 * nx,
+        nx, .29, nz, .136);
+      for (let i = 0; i < 16; i++) {
+        const a = (i - 7.5) * .053;
+        const b = (i - 7.5) * .197;
+        const bend = .723 - .031 * Math.abs(i - 7.5);
+        trace([[a, .453], [a, bend], [b, bend + Math.abs(b - a)], [b, 1.795]],
+          .291, .031, i % 3 ? copper : gold, i % 4 === 1 ? routePulse(i, index, tone) : null);
+        block(b, .29, 1.747, .085, .012, .096, bronze);
+      }
+    });
+
+    // Peel the intact top mask away at a shallow angle. A continuous grid
+    // of lands is revealed beneath the four banks of raised gold contacts.
+    g.piece(0, .479, -.116, .137, .084, -.06, 0, .309, 0, .139);
     plate(4.223, .292, .317, mask, .009);
     plate(3.82, .315, .321, graphite, .002);
     plate(3.75, .32, .324, ceramic, 0);
     for (let i = 0; i < 12; i++) {
+      const u = (i - 5.5) * .221;
+      const side = Math.sign(u);
+      const path = [[u, -1.285], [u, -.437], [u - .078 * side, -.359],
+        [u - .078 * side, .252], [u, .33], [u, 1.285]];
+      wire(path, .326, .041, bronze, i % 3 === 0 ? routePulse(i, 0, 'ice') : null);
       for (let j = 0; j < 12; j++) {
-        box((i - 5.5) * .221, .336, (j - 5.5) * .221, .129, .027, .129, (i + j) % 4 ? gold : nickel, 0, 0);
+        const z = (j - 5.5) * .221;
+        box(u, .327, z, .118, .005, .118, (i + j) % 4 ? copper : gold, 0, 0);
       }
     }
     edges((block, stud, trace, index) => {
@@ -112,75 +201,282 @@
         const out = u * 1.26;
         const offset = .016 * (i % 3);
         const current = (i + index) % 6 === 2
-          ? { phase: (i + index) / 28, speed: .79, hue: index % 2 ? 'ice' : 'amber' }
-          : null;
+          ? routePulse(i, index, index % 2 ? 'ice' : 'amber') : null;
         trace([[u, 1.309], [u, 1.423 + offset], [out, 1.423 + offset + Math.abs(out - u)],
-          [out, 1.876]], .326, .019, i % 4 ? copper : gold, current);
+          [out, 1.876]], .326, .022, i % 4 ? copper : gold, current);
         block(out, .33, 1.92, .081, .017, .141, gold);
-        block(out, .292, 2.108, .057, .043, .022, i % 3 ? gold : copper);
       }
-      // Corner fiducials and two offset rings in the exposed routing margin.
       stud(1.865, .33, 1.865, .085, .024, gold, .005);
       stud(1.865, .343, 1.865, .045, .004, recess);
       trace([[1.24, 1.373], [1.373, 1.373], [1.743, 1.743], [1.743, 1.807]], .328, .021, gold);
       trace([[1.334, 1.22], [1.473, 1.22], [1.824, 1.571], [1.824, 1.723]], .329, .017, copper);
     });
 
-    // 2. Interposer. Alternate banks in the finer-pitch array have nickel
-    // witness rows, so pitch and alignment remain legible at a shallow angle.
-    layer(2);
-    plate(3.86, .35, .372, bronze, .007);
-    plate(3.92, .369, .405, graphite, .012);
-    plate(3.93, .403, .425, gold, .008);
-    plate(3.899, .423, .455, ceramic, .012);
-    plate(3.61, .453, .469, copper, .006);
-    plate(3.556, .468, .48, recess, .005);
-    for (let i = -7; i <= 7; i++) {
-      for (let j = -7; j <= 7; j++) {
-        const x = i * .183, z = j * .183;
-        const witness = (i + 7) % 5 === 2 && (j + 7) % 5 === 2;
-        box(x, .482, z, .138, .007, .138, witness ? nickel : bronze, 0, 0);
-        cylinder(x, .497, z, .045, .025, witness ? nickel : gold, .004);
+    for (const sx of signs) for (const sz of signs) {
+      const x = sx * .663, z = sz * .663;
+      g.piece(sx * .459, 1.044 + sx * sz * .069, sz * .376, -.147 * sx * sz,
+        .135, .141 * sx, x, .336, z, .059 + .023 * (sx + sz));
+      box(x, .331, z, 1.283, .006, 1.283, graphite, 0, .002);
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
+        const xx = sx * (i + .5) * .221, zz = sz * (j + .5) * .221;
+        const col = sx < 0 ? 5 - i : 6 + i, row = sz < 0 ? 5 - j : 6 + j;
+        box(xx, .34, zz, .129, .019, .129, (col + row) % 4 ? gold : nickel, 0, .004);
       }
     }
+    g.piece();
+
+    // 2. Interposer. A redistribution layer feeds nine separate banks of
+    // through-silicon vias. Each has its own plate, plated barrels and caps.
+    layer(2);
+    g.piece(0, -.851, .074, -.142, .072, .059, 0, .39, 0, .034);
+    plate(3.86, .35, .372, bronze, .007);
+    plate(3.92, .369, .405, graphite, .012);
+    plate(3.738, .404, .407, recess, 0);
     edges((block, stud, trace, index) => {
-      block(0, .47, 1.866, 3.26, .029, .092, titanium, .008);
-      block(0, .486, 1.866, 3.14, .006, .056, recess);
+      const hue = index % 2 ? 'ice' : 'amber';
+      for (let i = 0; i < 19; i++) {
+        const a = (i - 9) * .036;
+        const b = (i - 9) * .176;
+        const bend = .783 - Math.abs(i - 9) * .038;
+        const end = bend + Math.abs(b - a);
+        const path = [[a, .374], [a, bend]];
+        if (i !== 9) path.push([b, end]);
+        path.push([b, 1.766]);
+        trace(path, .409, .022, i % 5 ? copper : gold, i % 4 === 1 ? routePulse(i, index, hue) : null);
+        block(b, .411, 1.768, .102, .009, .11, gold);
+      }
+      block(0, .41, .319, .618, .006, .039, bronze);
+    });
+
+    // An open copper lattice exposes the diagonal redistribution paths
+    // below it. Each crosspiece pulls away from the opposite one.
+    edges((block, stud, trace, index) => {
+      const [nx, nz] = turns[index](0, 1);
+      const hue = index % 2 ? 'ice' : 'amber';
+      const active = index % 2 ? ice : amber;
+      g.piece(nx * .401, -.203, nz * .401, -.031, .109 * nz, -.109 * nx,
+        nx, .427, nz, .065 + .022 * index);
+      block(0, .421, .861, .678, .029, 1.021, ceramic, .009);
+      for (const sign of signs) block(.326 * sign, .439, .861, .026, .012, 1.022, gold, .003);
+      for (let i = 0; i < 9; i++) {
+        const u = (i - 4) * .041;
+        const v = (i - 4) * .069;
+        const bend = .647 - Math.abs(i - 4) * .046;
+        const path = [[u, .36], [u, bend]];
+        if (i !== 4) path.push([v, bend + Math.abs(u - v)]);
+        path.push([v, 1.254]);
+        trace(path, .439, .027, i % 2 ? copper : gold,
+          i % 2 ? null : routePulse(i, index, hue));
+        block(v, .44, 1.297, .048, .018, .111, i % 4 ? gold : active, .003);
+      }
+      block(0, .444, .413, .414, .012, .024, active, .003);
+    });
+    g.piece(0, -.142, 0, .189, .132, 0, 0, .426, 0, .132);
+    box(0, .422, 0, .677, .024, .677, gold, 0, .008);
+    box(0, .437, 0, .612, .015, .612, recess, 0, .006);
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      box(i * .11, .45, j * .11, .082, .019, .082, i === j ? ice : i === -j ? amber : copper, 0, .004);
+    }
+
+    // Split each via field in two. The first piece carries exposed landing
+    // pads and the second lifts the conducting barrels clear of their seats.
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const center = !i && !j;
+      const x = i * .915, z = j * .915;
+      const tier = 2 - Math.abs(i) - Math.abs(j);
+      const spin = (i || 1) * (j || -1);
+      const delay = .072 + (i + 1) * .031 + (j + 1) * .028;
+      const lift = .045 + tier * .169;
+      g.piece(i * .591, lift, j * .614, spin * .114, .131, i * .093, x, .458, z, delay + .119);
+      box(x, .449, z, .911, .046, .911, ceramic, 0, .009);
+      box(x, .472, z, .886, .008, .886, copper, 0, .003);
+      box(x, .477, z, .864, .006, .864, recess, 0, .002);
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+        const xx = x + a * .183, zz = z + b * .183;
+        const witness = a === 0 && b === 0;
+        box(xx, .482, zz, .138, .007, .138, witness ? nickel : bronze, 0, 0);
+        box(xx, .486, zz, .071, .003, .071, witness ? ice : gold, 0, 0);
+      }
+
+      const height = .738 + tier * .212 - .05 * j;
+      g.piece(i * .783, height, j * .711, spin * -.184, .19 + j * .102,
+        -.13 * i, x, .466, z, delay - .061);
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+        const xx = x + a * .183, zz = z + b * .183;
+        const witness = a === 0 && b === 0;
+        const plating = witness ? nickel : (a + b) % 2 ? gold : copper;
+        cylinder(xx, .459, zz, .045, .101, plating, .006);
+        box(xx, .417, zz, .116, .015, .116, bronze, 0, .004);
+        if (witness) cylinder(xx, .505, zz, .033, .01, center ? ice : amber, .002);
+      }
+    }
+
+    // The four sections of the timing rim slide outward. The rail, ruler
+    // and corner fastener peel away independently from the fan-out below.
+    edges((block, stud, trace, index) => {
+      const [nx, nz] = turns[index](0, 1);
+      const w = index % 2 ? 2.748 : 3.93;
+      g.piece(nx * .787, -.193, nz * .787, .069, .338 * nz, -.338 * nx,
+        1.663 * nx, .446, 1.663 * nz, .057 + index * .034);
+      block(0, .414, 1.67, w, .022, .59, gold, .008);
+      block(0, .439, 1.662, w - .024, .031, .573, ceramic, .008);
+      block(0, .461, 1.592, index % 2 ? 2.748 : 3.61, .016, .432, copper, .005);
+      block(0, .474, 1.579, index % 2 ? 2.748 : 3.556, .012, .403, recess, .005);
       for (let j = -12; j <= 12; j++) {
-        const u = j * .124;
+        const u = j * (index % 2 ? .112 : .117);
         const major = j % 6 === 0;
-        block(u, .491, 1.866, major ? .049 : .021, .006, major ? .052 : .029, major ? gold : nickel);
         const start = u * .884;
         trace([[start, 1.371], [start, 1.47], [u, 1.47 + Math.abs(u - start) + .012], [u, 1.746]],
           .483, major ? .022 : .014, major ? gold : copper,
-          major ? { phase: .5 + j / 30, speed: .72, hue: 'amber' } : null);
+          major ? { phase: .5 + j / 30, speed: .72, hue: index % 2 ? 'ice' : 'amber' } : null);
       }
+      g.piece(nx * .87, .565, nz * .87, -.045, .537 * nz, -.537 * nx,
+        1.866 * nx, .472, 1.866 * nz, .023 * index);
+      block(0, .47, 1.866, 3.26, .029, .092, titanium, .008);
+      block(0, .486, 1.866, 3.14, .006, .056, recess);
+      for (let j = -12; j <= 12; j++) {
+        const major = j % 6 === 0;
+        block(j * .124, .491, 1.866, major ? .049 : .021, .006, major ? .052 : .029, major ? gold : nickel);
+      }
+      const [cx, cz] = turns[index](1, 1);
+      g.piece(.762 * cx, .95, .762 * cz, -.51, .179 * cz, -.223 * cx, 1.811 * cx, .469, 1.811 * cz, .231);
+      // A short strap retains each four-stud alignment shoe as it lifts.
+      block(1.712, .46, 1.712, .315, .024, .092, titanium, .005, -quarter / 2);
+      block(1.5745, .467, 1.5745, .288, .026, .288, bronze, .007);
+      block(1.5745, .479, 1.5745, .261, .007, .261, graphite, .003);
+      block(1.811, .467, 1.811, .171, .025, .171, graphite, .006, quarter / 2);
+      stud(1.811, .483, 1.811, .056, .011, gold, .004);
       for (let i = 0; i < 4; i++) {
         const u = 1.502 + (i % 2) * .145, v = 1.502 + Math.floor(i / 2) * .145;
         stud(u, .49, v, .045, .021, i === index ? gold : titanium, .003);
       }
-      block(1.811, .467, 1.811, .171, .025, .171, graphite, .006, quarter / 2);
-      stud(1.811, .483, 1.811, .056, .011, gold, .004);
     });
+    g.piece();
 
-    // 3. Silicon package. Copper edge spreaders surround a recessed die.
-    // Parallel groups of passives and bond traces sit outside the seal ring.
+    // 3. Silicon package. The carrier, redistribution plane and independent
+    // chiplets peel apart, revealing the bus routes and matching bond pads.
     layer(3);
+    g.piece(0, -.94, 0);
     plate(3.68, .51, .53, gold, .008);
     plate(3.762, .528, .582, ceramic, .018);
     plate(3.72, .579, .59, copper, .004);
     plate(3.674, .589, .601, graphite, .005);
-    plate(2.996, .599, .626, copper, .011);
-    plate(2.909, .625, .647, gold, .008);
-    plate(2.842, .646, .659, recess, .005);
-    plate(2.76, .653, .679, { color: '#31475c', metal: .76, rough: .22, finish: 'die' }, .006);
+    plate(2.962, .6, .603, mask, 0);
     edges((block, stud, trace, index) => {
+      for (let i = 0; i < 16; i++) {
+        const u = (i - 7.5) * .185 * .952;
+        const tap = u * .757;
+        const elbow = 1.356 - Math.abs(u) * .086;
+        trace([[u, 1.505], [u, elbow], [tap, elbow - Math.abs(tap - u)], [tap, 1.006]],
+          .604, .019, i % 3 ? copper : gold, i % 5 === 2 ?
+            {phase: (i + index) / 19, hue: index % 2 ? 'ice' : 'amber', speed: .71} : null);
+        block(u, .605, 1.502, .083, .004, .043, bronze);
+        block(tap, .606, 1.006, .087, .004, .058, gold);
+      }
+      block(0, .606, .927, 1.814, .005, .028, titanium);
+      for (let i = 0; i < 7; i++) {
+        block((i - 3) * .202, .606, .798, .164, .006, .164, recess);
+        block((i - 3) * .202, .61, .798, .113, .003, .113, bronze);
+      }
+    });
+    plate(1.329, .603, .607, bronze, 0);
+    plate(1.252, .607, .612, ceramic, 0);
+
+    // Exposed carrier for the nine tiles. Its edge fence stays with the
+    // carrier while the corner clamps and capacitor strings leave it.
+    const tray = () => g.piece(0, -.364, 0, 0, 0, 0, 0, .622, 0, .018);
+    tray();
+    plate(2.996, .612, .621, copper, .004);
+    plate(2.909, .62, .624, gold, .001);
+    plate(2.842, .623, .626, recess, 0);
+    edges((block, stud, trace, index) => {
+      block(0, .633, 1.452, 2.882, .031, .069, gold, .006);
+      block(0, .644, 1.403, 2.777, .028, .023, bronze, .005);
+      for (let n = -3; n <= 3; n++) {
+        const u = n * .033;
+        trace([[u, .171], [u, .355], [u * 1.4, .42], [u * 1.4, 1.335]],
+          .627, .012, n % 2 ? copper : gold, n === 0 ? { phase: index * .25, speed: .65 } : null);
+      }
+      // Plated leads fan out from the central switch towards the logic dies.
+      for (let n = 0; n < 12; n++) {
+        const a = .236 + n * .086, b = .216 + n * .041;
+        trace([[a, 1.372], [a, 1.241 - .029 * n], [b, 1.221 - .029 * n - (a-b)], [b, .228]],
+          .627, .015, n % 3 ? bronze : gold, n % 4 === 1 ?
+            { phase: (index + n) / 14, speed: .88, hue: 'ice' } : null);
+      }
+      for (let n = 0; n < 32; n++) {
+        block((n - 15.5) * .084, .649, 1.452, .038, .003, .044, n % 4 ? bronze : nickel);
+      }
+    });
+    const silicon = { color: '#31475c', metal: .76, rough: .22, finish: 'die' };
+    // Split at texels 896 and 1152 of the original 2048-unit reticle.
+    // Offset each UV by its actual kerf to preserve the closed floorplan.
+    const dieSize = 2.76, hub = dieSize / 8, wing = (dieSize - hub) / 2;
+    const pitch = (wing + hub) / 2;
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const x = i * pitch, z = j * pitch;
+        const w = (i ? wing : hub) - .009;
+        const d = (j ? wing : hub) - .009;
+        const compute = i !== 0 && j !== 0, center = !i && !j;
+        const delay = center ? .025 : compute ? .127 + (j + 1) * .046 : .08;
+        const up = center ? 1.18 : compute ? .799 - j * .141 : 1.006 - j * .064;
+        const nx = i ? 5 : 2, nz = j ? 5 : 2;
+        // Keep the feet on the underside of each tile. The receiving pads
+        // beneath them remain on the redistribution plane throughout.
+        function grid(emit) {
+          for (let a = 0; a < nx; a++) {
+            for (let b = 0; b < nz; b++) {
+              const u = x + ((a + .5) / nx - .5) * w;
+              const v = z + ((b + .5) / nz - .5) * d;
+              emit(u, v, a+b);
+            }
+          }
+        }
+        tray();
+        grid((u, v, n) => box(u, .628, v, .103, .003, .103, n%3 ? copper : nickel, 0, 0));
+        g.piece(i * (compute ? .878 : .389), up, j * (compute ? .77 : .386),
+          i * j * .072, .168 - .034 * j, -.052 - .078 * i, x, .653, z, delay);
+        grid((u, v) => box(u, .635, v, .063, .012, .063, gold, 0, 0));
+        // Each slice has its own back metal, copper edge and passivation rim.
+        box(x, .645, z, w, .01, d, graphite, 0, .003);
+        box(x, .652, z, w, .005, d, gold, 0, 0);
+        box(x, .659, z, w, .01, d, bronze, 0, .003);
+        const tw = w - .007, td = d - .007;
+        g.uv(tw/dieSize, td/dieSize, .5+(x-tw/2)/dieSize, .5+(z-td/2)/dieSize);
+        box(x, .671, z, tw, .016, td, silicon, 0, .003);
+        g.uv();
+        if (compute) {
+          for (let m = -3; m <= 3; m++) {
+            const offset = m * .152;
+            const mat = m ? copper : i === j ? ice : amber;
+            box(x + offset, .648, z + j*d/2, .065, .017, .005, mat, 0, 0);
+            box(x + i*w/2, .648, z + offset, .005, .017, .065, mat, 0, 0);
+          }
+        }
+      }
+    }
+    g.piece();
+    edges((block, stud, trace, index) => {
+      const moveEdge = (u, v, du, dv, dy, angle, delay) => {
+        const [x, z] = turns[index](u, v);
+        const [dx, dz] = turns[index](du, dv);
+        const [roll, pitch] = turns[index](0, angle);
+        g.piece(dx, dy, dz, 0, pitch, roll, x, .625, z, delay);
+      };
+      moveEdge(0, 1.844, 0, .838, -.492, .114, .105);
       block(0, .595, 1.844, 3.19, .03, .052, copper, .009);
+      block(0, .561, 1.857, 3.074, .049, .027, bronze, .006);
       for (let i = 0; i < 16; i++) {
         const u = (i - 7.5) * .185;
-        // The copper stack is visible below the raised edge of the lid.
         block(u, .555, 1.882, .108, .046, .025, i % 4 === 0 ? nickel : copper, .005);
-        // Terminated ceramic capacitors. Leave a gap in each bank for routing.
+      }
+      for (let i = 0; i < 16; i++) {
+        const u = (i - 7.5) * .185;
+        const bank = Math.floor(i / 4) - 1.5;
+        // Capacitors separate in four banks along each edge.
+        moveEdge(u, 1.679, .264 * bank, .669, .018 + Math.abs(bank) * .128,
+          .31, .156 + .073 * Math.abs(bank));
         if (i % 4 !== 1) {
           block(u, .629, 1.679, .115, .058, .161, i % 5 === 0 ? titanium : recess, .011);
           signs.forEach(d => block(u, .629, 1.679 + d * .083, .122, .062, .047, nickel, .006));
@@ -188,6 +484,7 @@
           block(u, .608, 1.718, .105, .016, .117, bronze, .004);
           stud(u, .619, 1.718, .034, .008, gold);
         }
+        g.piece(0, -.94, 0);
         for (const d of signs) {
           const lead = u + d * .029;
           const start = .952 * u + d * .024;
@@ -195,23 +492,86 @@
             .604, .013, d < 0 ? copper : gold,
             i % 4 === 1 && d === 1 ? { phase: (i + index) / 20, speed: .88, hue: 'ice' } : null);
         }
+        signs.forEach(d => block(u, .605, 1.679 + d * .083, .122, .006, .068, bronze));
       }
       // Alignment lands at the four cardinal corners of the silicon frame.
+      moveEdge(1.673, 1.673, .754, .754, .098, .14, .205);
       block(1.673, .622, 1.673, .252, .051, .252, bronze, .013);
       block(1.673, .65, 1.673, .207, .017, .207, gold, .006);
       stud(1.673, .661, 1.673, .072, .012, recess, .004);
+      moveEdge(1.673, 1.673, .754, .754, .393, .14, .205);
       stud(1.673, .669, 1.673, .045, .006, index === 2 ? ice : titanium);
     });
+    g.piece();
 
     // 4. Lapped thermal face, machined shoulder and inset monogram plate.
     // The shoulder is an octagon made of long straight sections and four
     // diagonal end pieces. Slightly proud corner shoes catch the rim light.
     layer(4);
+    const { piece } = g;
+    // The lapped contact face drops forward to expose the copper channels.
+    // All of the micro-fins fit in the space between its bed and the cap.
+    piece(.12, -.93, .54, .062, .14, -.026, 0, .718, 0, .046);
     plate(2.894, .68, .702, nickel, .008);
     plate(3.19, .698, .733, copper, .014);
-    plate(3.466, .727, .795, bronze, .021);
-    plate(3.419, .793, .865, graphite, .026);
+    plate(3.466, .727, .742, bronze, .006);
+    plate(3.34, .739, .745, graphite, .002);
+    plate(1.118, .742, .748, copper, .002);
     edges((block, stud, trace, index) => {
+      // Heat flows from the contact patch through radiating grooves to the
+      // outside of the chamber. Leave clearances for the captive locating pins.
+      for (let i = -3; i <= 3; i++) {
+        const u = i * .142;
+        const v = i * .42;
+        const path = [[u, .554], [u, .639], [v, 1.407], [v, 1.562]];
+        trace(path, .747, .09, copper, i % 3 === 0
+          ? { phase: (4 + i) / 8, speed: .77 + index * .07, hue: 'amber' } : null);
+        block(v, .747, 1.56, .121, .003, .051, gold);
+      }
+      block(0, .748, 1.628, 2.956, .004, .03, copper);
+      block(1.518, .748, 1.518, .153, .004, .153, recess, .001);
+      block(1.518, .749, 1.518, .09, .003, .09, nickel);
+    });
+
+    // Four separately machined copper combs fan out. The skived fins have
+    // narrow polished crowns, a continuous base and a pair of end manifolds.
+    // Each bank turns about its own center, keeping the pins with the carrier.
+    const finMetal = metal('#dd824c', .26);
+    const crown = metal('#f5b475', .22);
+    signs.forEach(sx => signs.forEach(sz => {
+      const x = sx * .829, z = sz * .829;
+      const delay = .166 + (sx + 1) * .033 + (sz + 1) * .024;
+      piece(.083 + sx * .268, -.328 - sz * .093, .245 + sz * .276,
+        sx * sz * .101, .187 - .026 * sx, sx * .063, x, .794, z, delay);
+      box(x, .759, z, 1.505, .017, 1.505, bronze, 0, .006);
+      box(x, .769, z, 1.461, .008, 1.458, recess, 0, .003);
+      for (let i = 0; i < 12; i++) {
+        const u = x + (i - 5.5) * .116;
+        const depth = 1.29 - (i === 0 || i === 11 ? .137 : 0);
+        box(u, .802, z, .069, .065, depth, finMetal, 0, .009);
+        box(u, .835, z, .046, .006, depth - .022, crown, 0, .002);
+      }
+      signs.forEach(d => {
+        box(x, .796, z + d * .683, 1.294, .053, .086, copper, 0, .009);
+        box(x, .823, z + d * .683, 1.238, .006, .033, gold, 0, .002);
+        const pinX = x + d * .663;
+        const pinZ = z + d * .663;
+        box(pinX, .801, pinZ, .108, .062, .108, titanium, 0, .011);
+        box(pinX, .832, pinZ, .067, .008, .067, gold, 0, .003);
+      });
+    }));
+
+    edges((block, stud, trace, index) => {
+      // Front rail drops below the copper stack, rear rail rises above it.
+      // Longitudinal tilt exposes the milled edge on each of the side rails.
+      const local = turns[index];
+      const [dx, dz] = local(0, index % 2 ? .719 : .788);
+      const [px, pz] = local(0, 1.8);
+      const dy = [-1.114, .021, .947, -.131][index];
+      const yaw = [.022, -.044, -.021, .049][index];
+      const pitch = [.26, .106, -.22, .131][index];
+      const roll = [-.02, -.355, .027, .343][index];
+      piece(dx, dy, dz, yaw, pitch, roll, px, .795, pz, .083 + index * .021);
       // Each local +x,+z corner receives one diagonal cut.
       function shoulder(radius, cut, width, bottom, top, mat, bevel) {
         const tangent = radius - cut;
@@ -243,17 +603,6 @@
       block(1.696, .903, 1.696, .257, .012, .038, recess, .004, quarter / 2);
       block(1.696, .912, 1.696, .146, .009, .018, lens, .002, quarter / 2);
 
-      // Fasteners are shouldered into the octagonal frame. A milled drive
-      // recess and countersink retain readable scale in extreme close-up.
-      signs.forEach(d => {
-        const u = d * 1.473;
-        stud(u, .897, 1.759, .1, .011, recess, .004);
-        stud(u, .906, 1.759, .078, .014, nickel, .005);
-        stud(u, .914, 1.759, .052, .006, graphite, .002);
-        const slot = .23 * index + d * .58;
-        block(u, .917, 1.759, .084, .004, .018, recess, .001, slot);
-      });
-
       // Fine engraved registration grooves, without competing with the logo.
       signs.forEach(d => {
         trace([[d * 1.315, 1.798], [d * .974, 1.798], [d * .902, 1.726], [d * .47, 1.726]],
@@ -279,9 +628,35 @@
           block(i * .068, .907, 1.765, .029, .013, .091, graphite, .004, .35);
         }
       }
+
+      // Countersinks remain attached to the rail. Threaded shafts initially
+      // hidden in the metal lift out with the heads about their own axes.
+      signs.forEach(d => {
+        const u = d * 1.473;
+        stud(u, .897, 1.759, .1, .011, recess, .004);
+        stud(u, .902, 1.759, .056, .003, bronze, .001);
+      });
+      signs.forEach(d => {
+        const u = d * 1.473;
+        const [x, z] = local(u, 1.759);
+        const rise = [.651, .558, .23, .541][index] + d * .038;
+        const spin = -(2.18 + .14 * index + d * .09) * Math.PI * 2;
+        // Compensate the rail's small rotation at the screw center.
+        const tx = dx + yaw * (z - pz) - .109 * roll;
+        const ty = dy + rise + roll * (x - px) - pitch * (z - pz);
+        const tz = dz - yaw * (x - px) + .109 * pitch;
+        piece(tx, ty, tz, spin, 0, 0, x, .905, z, .008 * index + .013 * (d + 1));
+        stud(u, .906, 1.759, .078, .014, nickel, .005);
+        stud(u, .914, 1.759, .052, .006, graphite, .002);
+        block(u, .917, 1.759, .084, .004, .018, recess, .001, .23 * index + d * .58);
+        stud(u, .821, 1.759, .034, .16, titanium, .005);
+        for (let k = 0; k < 5; k++) stud(u, .756 + k * .027, 1.759, .043, .011, nickel, .004);
+      });
     });
 
     // A polished metal reveal separates the engraved face from a dark gasket.
+    piece(.04, .86, -.41, -.187, .207, -.034, 0, .891, 0, .079);
+    plate(3.419, .84, .865, graphite, .011);
     plate(3.282, .849, .899, recess, .018);
     plate(3.209, .895, .914, copper, .007);
     plate(3.164, .911, .922, gold, .004);
@@ -302,5 +677,6 @@
         }
       }
     });
+    piece();
   };
 })();

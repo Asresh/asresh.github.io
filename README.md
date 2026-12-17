@@ -74,7 +74,11 @@ Layout and visual language adapted from [Brittany Chiang's v4](https://v4.britta
 
 ## Opening processor animation
 
-Scroll through [the processor](https://asresh.github.io/#build-showcase) to lift the lid, separate the package, inspect the silicon and power up the board. Scrolling back reverses the sequence. The scene uses a 3840 × 2160 WebGL 2 canvas, rotated to 2160 × 3840 in portrait. The system reduced-motion preference skips the scroll sequence. Browsers without WebGL 2 transition between four 4K stills rendered from the same model.
+The [homepage](https://asresh.github.io/) opens on a custom processor. Scrolling separates four layers, then rotates and disassembles the heat spreader, silicon die, interposer and substrate in turn. They come back together before the board powers up. Scroll up to reverse the sequence or select **Skip intro** to reach the bio.
+
+The scene uses a 3840 × 2160 WebGL 2 canvas, rotated to 2160 × 3840 in portrait. Pausing holds the current view and removes the extra scrolling distance. The system reduced-motion preference skips the sequence. Browsers without WebGL 2 transition between seven 4K stills rendered from the same model.
+
+Each `piece` call in `js/chip-package.js` groups the subsequent solids and wiring around a pivot. The shared vertex transformation in `js/chip-shaders.js` keeps those parts, their contact paths and their shadows together. The four chapter entries in `js/chip-showcase.js` set the camera angles, framing, timing and text.
 
 The camera, layer positions and frame buffers are in `js/chip-showcase.js`. The board, package, die artwork, geometry and shaders are in the other `js/chip-*.js` files. The scene uses the shared animation loop and pause control in `js/main.js` and releases its large render targets off screen.
 

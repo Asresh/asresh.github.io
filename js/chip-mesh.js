@@ -48,13 +48,20 @@
 
   function geometry() {
     const solids = [[],[],[]], tracks = [];
-    let group = 0;
-    const layer = index => {group = index;};
+    // Every solid and every point along its wiring receive the same rigid
+    // transform. The four sections can break down independently on the GPU.
+    let group, travel, crop;
+    function piece(dx=0,dy=0,dz=0,yaw=0,pitch=0,roll=0,px=0,py=0,pz=0,delay=0) {
+      travel=[dx,dy,dz,delay,yaw,pitch,roll,px,py,pz];
+    }
+    function uv(sx=1,sy=1,ox=0,oy=0) { crop=[sx,sy,ox,oy]; }
+    function layer(index) { group=index; piece(); uv(); }
+    layer(0);
     function add(shape,x,y,z,w,h,d,m,yaw,bevel) {
       if (typeof m === 'string') m = {color:m};
       const {color,metal=.55,rough=.36,glow=0,finish='plain',phase=0}=m;
       solids[shape].push(x,y,z,group,w*.5,h*.5,d*.5,bevel,...rgb(color),metal,
-        rough,glow,finishes.indexOf(finish),phase,cos(yaw),sin(yaw));
+        rough,glow,finishes.indexOf(finish),phase,cos(yaw),sin(yaw),...travel,...crop);
     }
     function box(x,y,z,w,h,d,m,yaw=0,bevel=min(.045,.18*min(w,h,d))) {
       add(bevel?1:0,x,y,z,w,h,d,m,yaw,min(.48*min(w,h,d),bevel));
@@ -81,7 +88,7 @@
       }
       if (nodes.length<2) return;
       const {phase=0,speed=1,hue='amber'}=signal||{};
-      const info=[...tint,m.metal??.65,m.rough??.31,m.glow??0,group,length,phase,signal?speed:0,hue==='ice'?1:0];
+      const info=[...tint,m.metal??.65,m.rough??.31,m.glow??0,group,length,phase,signal?speed:0,hue==='ice'?1:0,...travel];
       let prev;
       nodes.forEach(({x,z,length,dir},i)=>{
         const a=nodes[i-1]?.dir||dir, b=dir||a;
@@ -92,7 +99,7 @@
         prev=pair;
       });
     }
-    const kit={box,cylinder,wire,layer};
+    const kit={box,cylinder,wire,layer,piece,uv};
     box(0,-.10,0,130,.2,130,{color:'#101929',metal:.34,rough:.59,finish:'pcb'},0,0);
     window.ChipBoard(kit);
     layer(0);
@@ -154,7 +161,7 @@
       gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
       let cursor=0;
       sizes.forEach((size,index)=>{
-        const id=offset+index;
+        const id=Array.isArray(offset)?offset[index]:offset+index;
         gl.enableVertexAttribArray(id);
         gl.vertexAttribPointer(id,size,gl.FLOAT,false,stride*4,cursor*4);
         gl.vertexAttribDivisor(id,divisor);
@@ -166,12 +173,14 @@
       gl.bindVertexArray(vao);
       const data=mesh(i);
       upload(data,[3,3],0,0);
-      upload(new Float32Array(arr),[4,4,4,4,2],2,1);
-      return {vao,vertices:data.length/6,instances:arr.length/18};
+      upload(new Float32Array(arr),[4,4,4,4,2,4,3,3,4],2,1);
+      return {vao,vertices:data.length/6,instances:arr.length/32};
     });
     const wireVAO=gl.createVertexArray();
     gl.bindVertexArray(wireVAO);
-    upload(new Float32Array(tracks),[4,4,4,3],0,0);
+    // Wires use the same piece attributes at locations 7–9 as the solids.
+    upload(new Float32Array(tracks),[4,4,4,3,4,3,3],[0,1,2,3,7,8,9],0);
+    const traceCount=tracks.length/25;
     gl.bindVertexArray(null);
     return {
       artwork,
@@ -183,7 +192,7 @@
       },
       drawTraces() {
         gl.bindVertexArray(wireVAO);
-        gl.drawArrays(gl.TRIANGLES,0,tracks.length/15);
+        gl.drawArrays(gl.TRIANGLES,0,traceCount);
       }
     };
   };

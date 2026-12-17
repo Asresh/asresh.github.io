@@ -17,6 +17,7 @@
   /* ---------------------------------------------------------------
      1) Scroll-aware header and reading progress.
   --------------------------------------------------------------- */
+  var showcase = document.getElementById('build-showcase');
   if (header) {
     var lastY = Math.max(0, window.scrollY);
     var headerFrame = null;
@@ -29,6 +30,7 @@
 
       header.style.setProperty('--reading-progress', progress.toFixed(4));
       header.classList.toggle('scrolled', y > 50);
+      header.classList.toggle('over-chip', !!showcase && showcase.getBoundingClientRect().bottom > header.offsetHeight);
       if (y <= 200 || reducedMotion.matches || body.classList.contains('menu-open')) {
         header.classList.remove('nav-hidden');
       } else if (y !== lastY) {
@@ -236,10 +238,24 @@
     });
 
     function applyMotionPreference() {
+      // A paused intro should occupy just one screen. When the scroll track
+      // changes length, keep both the inspected part and later projects in place.
+      var ready = showcaseFrame && showcase.classList.contains('chip-ready');
+      if (ready) {
+        var before = showcase.getBoundingClientRect();
+        var exit = before.bottom - showcaseFrame.offsetHeight;
+        var fraction = Number(showcase.style.getPropertyValue('--showcase-progress'));
+      }
       document.documentElement.classList.toggle('project-motion-paused', motionPaused);
       motionButtons.forEach(function (button) {
         button.textContent = motionPaused ? 'Resume animations' : 'Pause animations';
       });
+      if (ready) {
+        var after = showcase.getBoundingClientRect();
+        var travel = after.height - showcaseFrame.offsetHeight;
+        var top = exit < 0 ? exit - travel : -fraction * travel;
+        window.scrollBy({ top: after.top - top, behavior: 'instant' });
+      }
       queuePictureUpdate();
     }
 
@@ -377,10 +393,17 @@
     });
   }
 
-  var showcase = document.getElementById('build-showcase');
   var showcaseFrame = showcase && showcase.querySelector('.showcase-stage');
   if (previewObserver && showcaseFrame && window.ChipShowcase) {
     showcase.classList.add('chip-ready');
+    showcaseFrame.querySelector('.skip-intro').addEventListener('click', function (event) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;
+      var bio = document.getElementById('hero');
+      event.preventDefault();
+      history.pushState(null, '', '#hero');
+      bio.scrollIntoView({ behavior: 'instant' });
+      bio.focus({ preventScroll: true });
+    });
     pinnedScenes.set(showcaseFrame, { track: showcase, frame: showcaseFrame, chip: window.ChipShowcase(showcaseFrame) });
     previewObserver.observe(showcaseFrame);
   }

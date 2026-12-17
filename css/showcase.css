@@ -3,7 +3,7 @@
 .build-showcase {
   width: 100vw;
   margin-inline: calc(50% - 50vw);
-  margin-block-start: clamp(16px, 4vh, 42px);
+  margin-block-start: 0;
   background: #050a12;
   color: #f8e9d9;
 }
@@ -25,6 +25,8 @@
   object-fit: cover;
 }
 .showcase-board { object-position: 50% 50%; }
+.showcase-board[data-view] { object-position: 65% 50%; }
+.showcase-board[data-view="layers"] { object-position: 44% 50%; }
 .showcase-board[data-view="power"] { object-position: 70% 50%; }
 .has-chip .showcase-board, .showcase-stage:not(.has-chip) .showcase-canvas { visibility: hidden; }
 .showcase-stage::after {
@@ -98,7 +100,7 @@
 }
 .showcase-prompt svg { color: #ffaf66; }
 .showcase-controls .project-motion-toggle {
-  margin: 0 0 0 auto;
+  margin: 0;
   min-height: 40px;
   padding-inline: 13px;
   color: #f1e8de;
@@ -159,7 +161,12 @@
     translate: 0 -50%;
     mask-image: linear-gradient(transparent,black 14% 86%,transparent);
   }
-  .showcase-board[data-view="layers"] { object-position: 39% 50%; }
+  .showcase-board[data-view] { top: 57%; object-position: 80% 50%; }
+  .showcase-board[data-view]:not([data-view="layers"],[data-view="power"]) {
+    height: 87vw;
+    object-position: 93% 50%;
+  }
+  .showcase-board[data-view="layers"] { top: 50%; object-position: 39% 50%; }
   .showcase-board[data-view="power"] { top: 26%; object-position: 92% 50%; }
   .showcase-stage::after {
     background: linear-gradient(0deg, #060b14 0%, #050a12f5 41%, transparent 71%);
@@ -176,13 +183,13 @@
 }
 @media (prefers-reduced-motion: no-preference) and (min-height: 300px) {
   .chip-ready {
-    height: 318vh;
-    height: 318svh;
-    /* The header retracts as the hero link scrolls down. Land with the
-       chapter prompt and motion control fully inside the viewport. */
+    height: 810vh;
+    height: 810svh;
+    --caption: 0;
     scroll-margin-top: calc(-1 * var(--nav-scroll-height));
   }
   .chip-ready .showcase-stage { position: sticky; top: 0; height: 100svh; min-height: 0; }
+  .project-motion-paused .chip-ready { height: 100svh; }
   html:not(.project-motion-paused) .chip-ready .showcase-prompt { display: flex; }
   html:not(.project-motion-paused) .chip-ready .showcase-controls::after {
     content: '';
@@ -205,4 +212,115 @@
   .showcase-controls { padding-inline: 18px; }
   .showcase-controls .project-motion-toggle { font-size: 12px; min-height: 44px; }
   .showcase-prompt { gap: 5px; font-size: 11px; }
+}
+
+/* Blend the navigation into the opening shot until the board scrolls away. */
+.header.over-chip {
+  background: linear-gradient(#020712f5, #030915a6 76%, transparent);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.header.over-chip .nav-links a:hover { color: #ffc494; }
+.skip-intro {
+  pointer-events: auto;
+  color: #fff6ec;
+  margin-left: auto;
+  padding: 10px 14px;
+  font-weight: 500;
+  font-size: clamp(13px, 1vw, 18px);
+}
+.skip-intro span { margin-left: 4px; color: #ffb675; }
+.skip-intro:is(:hover,:focus-visible) { color: #ffb675; }
+.chip-detail {
+  position: absolute;
+  top: 48%;
+  left: var(--pad-x);
+  width: 27%;
+  max-width: 57ch;
+  opacity: var(--focus,0);
+  transform: translateY(calc(-50% + (1 - var(--focus, 0)) * 12px));
+  color: #fff6ed;
+  pointer-events: none;
+  text-shadow: 0 2px 16px #02050d;
+}
+.chip-detail span {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  color: #ffb477;
+  font: 500 clamp(13px, 1.1vw, 25px)/1.4 var(--font-mono);
+  letter-spacing: .1em;
+}
+.chip-detail span::before {
+  content: '';
+  display: block;
+  height: 1px;
+  width: 2.6em;
+  background: #ffae6c;
+}
+.chip-detail strong {
+  display: block;
+  color: #fff7ec;
+  margin: .38em 0 .4em;
+  font: 600 clamp(28px, 3.7vw, 100px)/1 var(--font-sans);
+  letter-spacing: -.055em;
+  text-wrap: balance;
+}
+.chip-detail p {
+  font-size: clamp(16px,1.46vw,36px);
+  line-height: 1.45;
+  max-width: 27ch;
+  color: #d8dee9;
+}
+@media (max-aspect-ratio: 12799/10000) {
+  .chip-detail {
+    top: max(74px,12svh);
+    left: 50%;
+    width: 92%;
+    max-width: 42rem;
+    transform: translateX(-50%);
+    text-align: center;
+  }
+  .chip-detail strong { font-size: clamp(27px, min(8vw,5.1svh),60px); margin: .22em 0 .35em; }
+  .chip-detail span { justify-content: center; }
+  .chip-detail span::before { display: none; }
+  .chip-detail p { margin-inline:auto; font-size: clamp(14px,2.7vw,22px); max-width: 32ch; }
+}
+@media (min-aspect-ratio: 89/100) and (max-aspect-ratio: 12799/10000) {
+  .showcase-board[data-view]:not([data-view="layers"],[data-view="power"]) {
+    object-position: 95% 50%;
+    top: 22%; height: 72%;
+    mask-image: linear-gradient(transparent,black 10% 90%,transparent);
+  }
+  .chip-detail { top: 8svh; }
+}
+@media (max-width: 760px) {
+  .showcase-controls { gap: 8px; }
+  .skip-intro { font-size: 12px; padding-inline: 5px; }
+  .showcase-controls .project-motion-toggle {
+    height: 42px;
+    width: 42px;
+    padding: 0;
+    position: relative;
+    overflow: hidden;
+    text-indent: -999px;
+    flex-shrink: 0;
+  }
+  .showcase-controls .project-motion-toggle::before {
+    content: '';
+    display: block;
+    box-sizing: content-box;
+    width: 4px;
+    height: 14px;
+    border-inline: 3px solid currentColor;
+    position: absolute;
+    left: 50%; top: 50%; transform: translate(-50%, -50%);
+  }
+  .project-motion-paused .showcase-controls .project-motion-toggle::before {
+    width: 0; height: 0;
+    border: 7px solid transparent;
+    border-right: none;
+    border-left: 11px solid currentColor;
+  }
 }
