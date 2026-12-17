@@ -823,13 +823,17 @@ body {
   position: relative;
   flex: none;
   width: 100%;
-  aspect-ratio: 1.4;
   background: #10182b;
   margin: 0;
 }
 
 .project-preview { overflow: hidden; isolation: isolate; }
-.project-picture, .portfolio-model {
+.project-picture {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.4;
+}
+.portfolio-model {
   position: absolute;
   inset: 0;
   display: block;
@@ -1149,7 +1153,7 @@ body { background:#f7f3eb; color:#6b4e3a; }
     gap: 16px;
   }
 
-  .project-art { aspect-ratio: 1.32; }
+  .project-art .project-picture { aspect-ratio: 1.32; }
 }
 
 @media (max-width: 600px) and (prefers-reduced-motion: no-preference) {

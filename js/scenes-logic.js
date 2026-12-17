@@ -7,6 +7,14 @@
   const verify = (title, draw, ...args) => { scenes['verification:' + title] = s => draw(s, ...args); };
   const arch = (title, draw, ...args) => { scenes['comparch:' + title] = s => draw(s, ...args); };
 
+  // Labels on moving parts follow the same world-space motion as the geometry.
+  function track(s, step, x, y, z) {
+    if (!s.focus || Math.floor(s.beat) !== step) return;
+    s.focus[0] = x;
+    s.focus[1] = y;
+    s.focus[2] = z;
+  }
+
   function lane(s, points, phase, color, width = .04, size = .124) {
     s.path(points, width, color, .21);
     s.packet(points, phase, size, color);
@@ -17,7 +25,15 @@
     const { box, ball, pad, t, c, wave } = s;
     const n = shadow ? 2 : 1;
     const w = shadow ? 1.62 : 2.48;
-    const split = wave(t * .26);
+    const beat = s.beat ?? 0;
+    const split = .19 * wave(t * .38) + .81 * wave(beat / 3);
+    if (shadow) {
+      track(s, 0, -1.42, 1.487 + .63 * split, 0);
+      track(s, 1, 0, 1.18 + split, 1.128 + .292 * split);
+      track(s, 2, 1.42, 1.487 + .63 * split, 0);
+    } else {
+      track(s, 1, 0, 1.487 + .63 * split, 0);
+    }
     for (let k = 0; k < n; k++) {
       const x = shadow ? (k - .5) * 2.84 : 0;
       const col = k ? c.gold : c.a;
@@ -35,7 +51,8 @@
         box(x, y, 0, w, .205, 1.72, c.dark);
         box(x, y + .105, 0, w * .94, .057, 1.62, i === 3 ? col : c.mid, .12);
         for (let b = 0; b < 4; b++) {
-          const lit = (i + b) % 3 !== 0;
+          // The two halves run separately until the final merge restores all lanes.
+          const lit = i < 3 ? (i + b) % 3 !== 0 : beat > 2 || b % 2 === Math.floor(beat);
           box(x + w * (b - 1.5) * .212, y, .875, .158 * w, .082, .044,
             lit ? col : c.mid, lit ? .23 + a * .72 : 0);
         }
@@ -51,14 +68,15 @@
       const h = shadow ? 1.18 + split : 1.1 + 1.15 * split;
       const turn = shadow ? 2.448 : 1.88;
       lane(s, [[-2.448, y, 0], [-turn, y, z], [-.42, h, z], [.42, h, z], [turn, y, z], [2.448, y, 0]],
-        t * .42, d > 0 ? c.b : c.ice, .042, .152);
+        beat / 3, d > 0 ? c.b : c.ice, .042, .152);
     }
   }
 
   // ROB slots move vertically on completion. The two hands mark allocate and retire.
   function reorder(s) {
     const { t, p, c, box, cylinder, ring, rod, ball, wave, loop } = s;
-    const phase = t * .176;
+    // Slots 8 and 9 have one and two stripes. The second completes first.
+    const phase = .357 + (s.beat ?? 0) / 3;
     const at = (q, y, r = 1) => [1.97 * r * cos(tau * q), y, 1.186 * r * sin(tau * q)];
     cylinder(0, .28, 0, .93, .5, c.dark);
     ring(0, .52, 0, .79, .065, c.gold, .32);
@@ -71,7 +89,7 @@
     for (let i = 0; i < 16; i++) {
       const q = i / 16;
       const a = loop(phase - q);
-      const completion = .17 + (i * 7 % 5) * .059;
+      const completion = i === 8 ? .418 : i === 9 ? .154 : .17 + (i * 7 % 5) * .059;
       const done = a > completion;
       const busy = a < .67;
       const rise = wave(Math.min(.5, a * 9));
@@ -85,7 +103,19 @@
       rod(at(q, .13), at(q + 1 / 16, .13), .084, c.mid);
       box(...at(q, lift / 2 + .148), .579, lift, depth, c.dark, 0, angle);
       box(...at(q, lift + .18), .593, .114, depth + .012, color, busy ? .42 : 0, angle);
-      box(...at(q, lift + .25), .368, .04, .096, busy ? c.white : c.ink, busy ? .58 : 0, angle);
+      if (i === 8 || i === 9) {
+        const [x, y, z] = at(q, lift + .248);
+        const offset = i === 9 ? .072 : 0;
+        for (const d of i === 9 ? [-offset, offset] : [0]) {
+          box(x + d * sin(angle), y, z + d * cos(angle), .418, .049, .086, c.ink, 0, angle);
+        }
+        track(s, i - 8, x, y, z);
+        if (i === 8) track(s, 2, x, y, z);
+        else if ((s.beat ?? 0) > 2.54) track(s, 2, x, y, z);
+        ring(x, y + .099 + .046 * wave(t * .55), z, .281, .019, c.gold, .56);
+      } else {
+        ball(...at(q, lift + .25), .062, busy ? c.white : c.ink, busy ? .58 : 0);
+      }
     }
     for (const offset of [0, -.67]) {
       const tip = at(phase + offset, 2.09 + p * .12, .97);
@@ -98,33 +128,45 @@
   // Balanced tournaments, either mirrored bid/ask books or a single index reduction.
   function reduction(s, paired) {
     const { t, c, box, ball, cylinder, pad, wave } = s;
+    const beat = s.beat ?? 0;
     for (const sign of paired ? [-1, 1] : [0]) {
       const z = sign * .79;
       const col = sign === 1 ? c.b : c.a;
+      const offers = sign === 1;
+      const prices = offers ? [108, 103, 109, 106, 105, 101, 102, 107] :
+        [95, 99, 92, 96, 99, 91, 93, 98];
+      const wins = (a, b) => offers ? prices[a] <= prices[b] : prices[a] >= prices[b];
       pad(0, .22, z, 4.84, paired ? 1.24 : 2.49, col);
+      let entrants = [];
       for (let i = 0; i < 8; i++) {
         const x = (i - 3.5) * .564;
-        const phase = .34 * t + sign * .21;
-        const price = wave(phase + i * .41);
-        const height = .25 + .47 * price;
-        const other = wave(phase + (i ^ 1) * .41);
-        const win = sign === 1 ? price < other : price > other;
+        const value = prices[i] - (offers ? 100 : 90);
+        const height = .152 + .067 * value;
+        const win = wins(i, i ^ 1);
         box(x, .22 + height / 2, z, .439, height, paired ? .715 : 1.4, win ? col : c.mid, win ? .24 : 0);
         box(x, height + .25, z, .37, .063, paired ? .547 : 1.23, win ? c.white : c.dark, win ? .36 : 0);
-        const to = [(Math.floor(i / 2) - 1.5) * 1.128, 1.16, z];
-        const pts = [[x, height + .27, z], to];
-        s.path(pts, .041, win ? col : c.mid, .25);
-        if (win) s.packet(pts, t * .76, .113, c.ice);
+        entrants.push({ index: i, pos: [x, height + .27, z] });
       }
-      for (let level = 0; level < 2; level++) {
-        const count = 4 >> level;
-        const y = 1.16 + level * .54;
-        for (let i = 0; i < count; i++) {
-          const x = (i - (count - 1) / 2) * 4.512 / count;
-          ball(x, y, z, .155, c.light, .2);
-          const next = [(Math.floor(i / 2) - (count / 2 - 1) / 2) * 9.024 / count, y + .54, z];
-          lane(s, [[x, y, z], next], t * .76 - (level + 1) * .33, col, .051, .124);
+      // Recompute the winner at every fork, carrying the original lane index.
+      for (let level = 0; level < 3; level++) {
+        const next = [];
+        for (let i = 0; i < entrants.length; i += 2) {
+          const a = entrants[i];
+          const b = entrants[i + 1];
+          const winner = wins(a.index, b.index) ? a : b;
+          const top = [(a.pos[0] + b.pos[0]) * .5, 1.16 + level * .54, z];
+          const live = Math.floor(beat) === level;
+          for (const entry of [a, b]) {
+            const active = entry === winner;
+            s.rod(entry.pos, top, active ? .057 : .033, active ? col : c.mid, active ? .47 : 0);
+            if (active) {
+              s.packet([entry.pos, top], live ? beat : t * .41 - level * .14, live ? .151 : .088, c.white);
+            }
+          }
+          if (level < 2) ball(...top, .158, live ? col : c.light, live ? .58 : .15);
+          next.push({ index: winner.index, pos: top });
         }
+        entrants = next;
       }
       const r = .272 + .061 * wave(t * .76);
       cylinder(0, 2.24, z, r, .229, c.gold, .38);
@@ -146,15 +188,22 @@
         const col = [c.a, c.b, c.ice, c.gold][value - 1];
         const x = network ? (i - 1.5) * 1.34 : (j - 1.5) * 1.27;
         const z = network ? (j - 1.5) * .719 : (i - 1.5) * .77;
-        const h = .21 + value * .257 + wave(t * .5 - i / 4) * .25;
+        const stage = Math.floor(s.beat ?? 0);
+        const h = .21 + value * .257 + wave(t * .5 - i / 4) * .123;
         box(x, .23 + h / 2, z, .77, h, .458, c.dark);
-        box(x, .27 + h, z, .79, .116, .482, col, .24 + wave(.5 * t - i / 4) * .44);
+        box(x, .27 + h, z, .79, .116, .482, col, .24 + wave(.5 * t - i / 4) * .21 + (i === stage + 1 ? .286 : 0));
         if (i === 3) continue;
         const k = steps[i + 1].indexOf(value);
-        const nextY = .55 + value * .257 + wave(t * .5 - (i + 1) / 4) * .25;
+        const nextY = .55 + value * .257 + wave(t * .5 - (i + 1) / 4) * .123;
         const end = network ? [x + 1.34, nextY, (k - 1.5) * .719] : [(k - 1.5) * 1.27, nextY, z + .77];
         const mid = [(x + end[0]) / 2, h + (j > k ? .946 : .5), (z + end[2]) / 2];
-        lane(s, [[x, h + .34, z], mid, end], t * .54 - i * .26, col, .034, .106);
+        const start = [x, h + .34, z];
+        const path = [start, mid, end];
+        s.path(path, stage === i ? .052 : .027, col, stage === i ? .56 : .11);
+        if (stage === i) s.packet(path, s.beat ?? 0, .142, c.white);
+        if (i === 0 && value === 3) track(s, 0, ...start);
+        if (i === 1 && value === 2) track(s, 1, ...mid);
+        if (i === 2 && value === 4) track(s, 2, ...end);
       }
     }
   }
@@ -165,8 +214,9 @@
     pad(0, .217, 0, 5, 2.86, c.gold);
     for (let j = 0; j < 8; j++) {
       const x = (j - 3.5) * dx;
-      const h = .22 + .118 * j + .246 * wave(t * .44 - j / 8);
-      box(x, .22 + h / 2, .945, .487, h, .615, c.a, .19);
+      const h = .162 * (j + 1);
+      const total = (s.beat ?? 0) > 2 ? wave((s.beat - 2) - j / 8) : 0;
+      box(x, .22 + h / 2, .945, .487, h, .615, c.a, .19 + .526 * total);
       box(x, .235 + h, .945, .41, .07, .428, c.light, .25);
       for (let i = 0; i < 3; i++) {
         const col = [c.b, c.gold, c.a][i];
@@ -177,7 +227,8 @@
         if (i) s.rod([x, y, depth], [x, y - .792, depth + .531], .029, c.mid);
         if (j >= skip) {
           const from = [x - dx * skip, y - (i ? .792 : 0), depth + (i ? .531 : 0)];
-          lane(s, [from, [x, y, depth]], t * .54 - .308 * i, col, .04, .105);
+          const live = Math.floor(s.beat ?? 0) === i;
+          lane(s, [from, [x, y, depth]], t * .54 - .308 * i, col, live ? .059 : .032, live ? .132 : .072);
         }
       }
       if (sequential && j < 7) lane(s, [[x, h + .35, .945], [x + dx, h + .462, .945]], t * .51 - j / 8, c.ice);
@@ -190,7 +241,8 @@
     const { c, box, t, wave, pad, chip, ring } = s;
     const n = banks ? 4 : 2;
     const map = banks ? [0, 2, 1, 2, 3, 2, 0, 1] : [0, 0, 0, 1, 0, 1, 1, 1];
-    const colors = [c.a, c.b, c.gold, c.ice];
+    const colors = banks ? [c.a, c.ice, c.gold, c.hot] : [c.a, c.b];
+    const served = [0, 0, 0, 0];
     const at = j => (j - (n - 1) / 2) * (4.56 / n);
     pad(0, .215, 1.13, 4.86, .72, c.mid);
     for (let i = 0; i < 8; i++) {
@@ -201,14 +253,34 @@
       const h = .48 + wave(phase + .47) * .37;
       box(x, .13 + h / 2, 1.13, .384, h - .16, .47, c.dark);
       box(x, h, 1.13, .419, .129, .505, col, .45);
-      lane(s, [[x, h, 1.13], [x, h + .34, .588], [at(j), 1.1 + (i % 3) * .28, -.42], [at(j), 1.22, -1.076]],
-        phase, col, .037, .124);
+      const joint = [at(j), banks ? 1.1 + (i % 3) * .28 : 1.34, -.42];
+      const route = [[x, h, 1.13], [x, h + .34, .588], joint];
+      if (i === 0) track(s, 0, x, h + .069, 1.13);
+      if (i === 3) track(s, 1, ...joint);
+      if (banks) {
+        route.push([at(j), 1.22, -1.076]);
+        // A heavily contested bank has three distinct turns per service window.
+        const row = served[j]++;
+        s.path(route, .039, col, .241);
+        if (Math.floor(s.loop(t * .35) * 3) === row) s.packet(route, t * 1.05, .153, col);
+      } else {
+        // Four lanes merge at a common node. Only one packet leaves each node.
+        s.path(route, .041, col, .25);
+        if (s.loop(phase) < .648) s.packet(route, s.loop(phase) / .648, .141, col);
+      }
     }
     for (let j = 0; j < n; j++) {
       const x = at(j);
       const v = wave(t * .386 - (banks ? j * .25 : 0));
       const col = colors[j];
       const w = 4.06 / n;
+      if (!banks) {
+        const route = [[x, 1.34, -.42], [x, 1.22, -1.076]];
+        s.rod(...route, .071, col, .354);
+        s.ball(...route[0], .146, col, .415);
+        const phase = s.loop(t * .386);
+        if (phase >= .648) s.packet(route, (phase - .648) / .352, .203, c.white);
+      }
       pad(x, .217, -1.076, w + .09, 1.08, col);
       for (let k = 0; k < (banks ? 3 : 1); k++) {
         box(x, .33 + k * .266, -1.076, w * .93, .23, .883, k === 1 ? col : c.mid, .087);
@@ -216,6 +288,7 @@
       chip(x, banks ? 1.009 : .793, -1.076, w, banks ? .408 : .753, .961, col, .21 + .41 * v);
       if (checker) {
         const y = 1.694 + v * .462;
+        if (j === n - 1) track(s, 2, x, y, -1.076);
         ring(x, y, -1.076, .276, .063, col, .58, Math.PI / 2);
         s.ball(x, y, -1.076, .139, c.white, .93);
       } else {
@@ -240,14 +313,25 @@
     for (const side of [-1, 1]) {
       const col = side > 0 ? c.a : c.b;
       pad(side * 1.94, .218, 0, .99, 2.727, col);
-      for (let i = 0; i < 4; i++) {
-        const z = (i - 1.5) * .638;
+      const inputs = side < 0 ? 3 : 4;
+      for (let i = 0; i < inputs; i++) {
+        const z = (i - (inputs - 1) / 2) * .638;
         const h = .648 + wave(.41 * t - i * .25) * .75;
+        if (side < 0 && i === 1) track(s, 0, side * 1.94, h + .29, z);
         box(side * 1.94, .218 + h / 2, z, .818, h, .514, c.mid);
         box(side * 1.94, .261 + h, z, .857, .099, .521, col, .39);
         lane(s, [[side * 1.94, .261 + h, z], [side * 1.38, 1.96, z * .73], [0, 2.19, 0]], .41 * t - i * .25, col);
       }
     }
+    // Two existing values plus twelve products, shown on an accumulation rail.
+    const dots = 2 + Math.floor(Math.min(1, Math.max(0, (s.beat ?? 0) - 1)) * 12);
+    for (let i = 0; i < 14; i++) {
+      const x = (i % 7 - 3) * .281;
+      const y = .408 + Math.floor(i / 7) * .296;
+      const color = i < 2 ? c.gold : i < dots ? c.a : c.mid;
+      s.ball(x, y, 1.078, .111, color, i < dots ? .566 : 0);
+    }
+    track(s, 2, .277, .704, 1.078);
     s.ball(0, 2.19, 0, .221 + .083 * wave(.82 * t), c.white, .79);
     ring(0, 2.184, 0, .451, .053, c.gold, .54, t * 1.3);
   }
@@ -261,17 +345,23 @@
       box(x, .745, -1.452, .756, .812, .278, c.b, .52);
       box(-2.116, .745, z, .549, .812, .489, c.a, .52);
       for (let j = 0; j < 4; j++) {
-        const phase = t * .47 - (i + j) / 8;
-        const v = wave(phase);
+        // A row operand and a column operand both reach tile (i,j) on tick i+j+1.
+        const phase = t * .337 - (i + j + 1) / 8;
+        const v = wave(phase + .5);
         const zj = (j - 1.5) * .713 + .155;
         const h = .304 + 1.073 * v;
+        if (i === 3 && j === 3) track(s, 2, x, .411 + h, zj);
         box(x, .22 + h / 2, zj, .837, h, .571, c.dark);
         box(x, .227 + h, zj, .85, .129, .59, v > .5 ? c.a : c.mid, v * .424);
         box(x, .322 + h, zj, .575, .079, .369, c.gold, v * .64);
         ball(x, .411 + h, zj, .075 + .053 * v, c.white, .6);
       }
-      s.packet([[-2.116, 1.172, z], [1.816, 1.995, z]], t * .47 - i * .125, .15, c.a);
-      s.packet([[x, 1.172, -1.452], [x, 1.995, 1.29]], t * .47 - i * .125, .15, c.b);
+      const tick = 8 * s.loop(t * .337 - i / 8);
+      if (tick <= 4.36) {
+        const y = 1.23 + Math.min(1, tick) * .748;
+        ball(-2.17 + tick, y, z, .142, c.a, .896);
+        ball(x, y + .069, Math.max(-1.526, -1.6275 + tick * .713), .14, c.b, .881);
+      }
     }
   }
 
@@ -308,6 +398,7 @@
       }
     }
     const y = .916 + lift;
+    track(s, 1, -.581, y + .399, -.25);
     pad(0, y, 0, 2.672, 2.221, c.a);
     chip(-.581, y + .196, -.25, 1.171, .397, 1.183, c.a, .334);
     for (let i = 0; i < 4; i++) {
@@ -390,7 +481,13 @@
 
   function compass(s, dual) {
     const { c, t, ring, box, rod, ball } = s;
-    const angle = t * 1.628;
+    const beat = s.beat ?? 0;
+    const turn = Math.min(1, Math.max(0, (beat - .62) * .871));
+    const angle = dual ? t * 1.628 : (Math.PI / 2) * s.wave(turn * .5);
+    if (!dual) {
+      track(s, 0, 1.135, 1.318, .159);
+      track(s, 1, 1.135 * cos(angle), 1.318 + 1.135 * sin(angle), 0);
+    }
     const r = dual ? .882 : 1.135;
     for (const k of dual ? [-1, 1] : [0]) {
       const x = k * 1.276;
@@ -401,13 +498,16 @@
       for (const z of [-.16, .16]) ring(x, y, z, r, .081, z < 0 ? c.mid : col, .417, Math.PI / 2);
       ball(x, y, 0, .181, c.gold, .49);
       rod([x, y, 0], tip, .079, c.light, .39);
+      s.packet([[x, y, 0], tip], t * .642, .109, c.ice);
       ball(...tip, .158, c.white, .86);
       rod(tip, [tip[0], y, 0], .043, c.gold, .428);
       rod(tip, [x, tip[1], 0], .043, c.b, .428);
       for (let i = 0; i < 10; i++) {
         const xx = x + (i - 4.5) * (dual ? .198 : .486);
         const h = .592 + .418 * sin(angle - i * .648 + k * Math.PI / 2);
-        box(xx, .216 + h / 2, 1.19, dual ? .141 : .336, h, .222, col, .32);
+        const pulse = s.wave(t * .53 - i / 10);
+        if (i === 8 && k <= 0) track(s, 2, xx, .216 + h, 1.19);
+        box(xx, .216 + h / 2, 1.19, dual ? .141 : .336, h, .222, col, .19 + .54 * pulse);
       }
     }
   }
@@ -425,7 +525,9 @@
       ring(0, y, 0, .718, .077, i < n * wave(spin) ? c.a : c.mid, .285);
     }
     if (bucket) {
-      cylinder(0, 1.566 + .78 * s.loop(-t * .788), 0, .529, .16, c.gold, .453);
+      const tokenY = 1.566 + .78 * s.loop(-t * .788);
+      cylinder(0, tokenY, 0, .529, .16, c.gold, .453);
+      track(s, 0, 0, tokenY, 0);
       cylinder(0, 1.159, 0, .632, .103, c.gold, .32);
     } else {
       cylinder(0, 1.21, 0, .537, .159, c.a, .39);
@@ -436,6 +538,8 @@
       const q = i / count;
       const col = i === active ? c.gold : i % 2 ? c.a : c.b;
       const h = .478 + .934 * Math.pow(wave(.5 + spin - q), 7);
+      if (!bucket && i === count / 2) track(s, 0, ...point(q, h + .196));
+      if (i === 0) track(s, 2, ...point(q, h + .196));
       box(...point(q, h / 2 + .09), .639, h, 4.44 / count, c.dark, 0, -tau * q);
       box(...point(q, h + .128), .662, .155, 4.59 / count, col, i === active ? .83 : .218, -tau * q);
       if (mode === 'scan' || mode === 'replay') {
@@ -469,6 +573,9 @@
         const z = ((i + .5) / rows - .5) * 2.478;
         const v = Math.pow(wave(t * .34 - i / rows), 4);
         const h = .371 + v * 1.121;
+        if (ports > 2 && j === n - 1 && i === Math.floor(rows / 2)) {
+          track(s, 1, xc, h + .339, z);
+        }
         box(xc, .218 + h / 2, z, w * .927, h, 2.118 / rows, c.dark);
         box(xc, h + .286, z, w * .962, .138, 2.125 / rows, col, .15 + v * .59);
         if (v > .2 && !mirror) {
@@ -481,6 +588,7 @@
     }
     if (mirror && ports === 2) {
       const z = (wave(t * .34) - .5) * 2.114;
+      track(s, 1, 0, 2.169, z);
       lane(s, [[-.754, 1.596, z], [-.754, 2.169, z], [.754, 2.169, z], [.754, 1.596, z]],
         t * .61, c.gold, .069, .139);
     }
@@ -517,6 +625,12 @@
         const col = table ? (i < j ? c.b : c.mid) : [c.a, c.b, c.ice, c.gold][j % 4];
         const v = wave(t * (heights ? .194 + i * .023 : .296) - i / cols + j * .231);
         const h = heights ? .178 + 1.684 * v : .312 + .443 * v + (selected ? .52 : 0);
+        if (j === Math.floor(rows / 2)) {
+          if (walk || heights) {
+            if (i === 0) track(s, 0, x, h + .332, z);
+            if (i === cols - 1) track(s, 2, x, h + .332, z);
+          } else if (i === Math.floor(cols / 2)) track(s, 1, x, h + .332, z);
+        }
         box(x, .224 + h / 2, z, dx - .098, h, dz - .095, c.dark);
         box(x, .274 + h, z, dx - .087, .137, dz - .091,
           selected ? c.white : col, selected ? .679 : .18);
@@ -525,6 +639,7 @@
     if (walk || heights) {
       const x = (pos - .5) * 4.359;
       const xx = heights ? 2.266 : x;
+      track(s, 1, (x + xx) * .5, 2.16, .125);
       const route = [[x, .29, -1.178], [x, 2.16, -1.178], [xx, 2.16, 1.429], [xx, .28, 1.429]];
       lane(s, route, t * .634, c.gold, .056, .152);
       if (walk) box(x, 2.132, .122, .426, .184, 1.038, c.light);
@@ -596,7 +711,7 @@
 
   function lookup(s, kind, count) {
     const { c, t, box, wave, pad, chip } = s;
-    const side = kind === 'walker' ? 1 : -1;
+    const side = kind === 'prefetch' ? -1 : 1;
     const from = -1.778 * side;
     const to = 1.778 * side;
     pad(from, .223, 0, 1.283, 2.77, c.a);
@@ -606,18 +721,32 @@
       const zi = (((i * 3 + 1) % count + .5) / count - .5) * 2.548;
       const v = wave(.372 * t - i / count);
       const h = .397 + .931 * v;
+      if (i === Math.floor(count / 2)) {
+        track(s, 0, from, h + .236, z);
+        track(s, 2, to, h + .614, zi);
+      }
       box(from, .227 + h / 2, z, 1.036, h, 2.129 / count, c.a, .38 * v);
       box(to, .418 + h / 2, zi, 1.033, h + .379, 2.129 / count, c.b, .42 * v);
       const path = [[from, .241 + h, z], [side * -.73, 1.41 + v * .35, z],
         [side * .73, 1.657 + v * .396, zi], [to, .611 + h, zi]];
-      lane(s, path, t * .444 - i / count, i % 2 ? c.ice : c.gold);
+      const blocked = kind === 'tlb' && (s.beat ?? 0) >= 2;
+      if (blocked) {
+        path.splice(2, 2, [0, 1.301, 0]);
+        track(s, 2, 0, 1.301, 0);
+      }
+      lane(s, path, t * .444 - i / count, blocked ? c.hot : i % 2 ? c.ice : c.gold);
     }
     if (kind === 'walker') {
       for (let i = 0; i < 2; i++) chip(0, .404 + i * .771, 0, 1.381, .731, 1.499, i ? c.ice : c.a, .265);
     } else if (kind === 'prefetch') {
       for (let i = 0; i < 4; i++) box(0, .202 + i * .372, 1.009 - i * .666, 1.132, .318, .528, c.gold);
     } else {
-      s.ring(0, 1.302, 0, .87, .089, c.white, .442, Math.PI / 2, Math.PI / 2);
+      const denied = (s.beat ?? 0) >= 2;
+      s.ring(0, 1.302, 0, .87, .089, denied ? c.hot : c.white, .442, Math.PI / 2, Math.PI / 2);
+      track(s, 1, 0, 2.172, 0);
+      if (denied) {
+        for (const sign of [-1, 1]) s.rod([0, .731, sign * .57], [0, 1.873, -sign * .57], .077, c.hot, .681);
+      }
       s.cylinder(0, .228, 0, .752, .431, c.mid);
     }
   }
@@ -708,6 +837,7 @@
         const phase = t * .414 - i / count - side * .128;
         const error = check && i === 3 && side === (kind === 'inject' ? 1 : -1);
         const h = .316 + .97 * wave(phase + (error ? .5 : 0));
+        if (i === Math.floor(count / 2)) track(s, side < 0 ? 0 : 2, x, h + .333, z);
         const col = error ? c.hot : i >= input ? c.gold : side > 0 ? c.a : c.b;
         box(x, .212 + h / 2, z, 1.339, h, 1.966 / count, c.dark);
         box(x, .278 + h, z, 1.363, .149, 1.986 / count, col, .452);
@@ -725,6 +855,7 @@
           turns.push([sign * .543 * cos(a), .279 + i * .182, sign * .543 * sin(a)]);
         }
         lane(s, turns, t * .535, sign < 0 ? c.gold : c.a, .071, .142);
+        if (sign > 0) track(s, 1, ...turns[8]);
       }
       return;
     }
@@ -759,6 +890,37 @@
   verify('UVM 8b/10b Line-Code Encoder/Decoder Verification', encoding, 8, 10, 'expand');
   arch('Parameterized SECDED ECC Pipeline', encoding, 8, 9, 'inject');
 
+  function priorityQueue(s) {
+    const { c, box, t, pad, wave } = s;
+    const beat = s.beat ?? 0;
+    const ease = q => wave(.5 * Math.min(1, Math.max(0, q)));
+    const open = ease(beat - .53);
+    const drop = ease((beat - 1.12) * 1.416);
+    const release = ease((beat - 2.1) * 1.42);
+    pad(0, .212, 0, 4.97, 2.622, c.gold);
+    for (const z of [-1.047, 1.047]) {
+      lane(s, [[2.255, .423, z], [-2.255, .423, z]], t * .366, c.a, .057, .118);
+    }
+    for (let i = 1; i <= 8; i++) {
+      const slot = i - 4 - (i < 5 ? .5 * open : .5 * (2 - open));
+      const x = i === 5 ? .273 - .273 * release : .546 * (slot - release * .5);
+      const height = .238 + .169 * i;
+      const y = .222 + height / 2 + (i === 5 ? 1.218 * (1 - drop) : 0);
+      const z = i === 1 ? 1.235 * release : 0;
+      const col = i === 5 ? c.gold : i === 1 ? c.b : c.a;
+      box(x, y, z, .435, height, 1.45 - z * .633, c.dark);
+      box(x, y + height / 2, z, .45, .141, 1.477 - z * .633, col, .428);
+      if (i === 5) {
+        track(s, 0, x, y + height / 2, z);
+        track(s, 1, .82, 1.362, 0);
+      }
+      if (i === 1) track(s, 2, x, y + height / 2, z);
+      for (let j = 0; j < i; j++) {
+        box(x, y - height / 2 + .163 + j * .166, z + .739 - z * .317, .254, .076, .04, col, .372);
+      }
+    }
+  }
+
   // Forwarded data takes an illuminated bridge above the buffered stream.
   function conveyor(s, tracks, cells, mode) {
     const { c, wave, loop, t, pad, box, rod, ball } = s;
@@ -775,13 +937,19 @@
         rod([-2.308, .466, zz], [2.308, .466, zz], .066, c.mid);
         for (const x of [-2.272, 2.272]) ball(x, .463, zz, .11, col, .63);
       }
-      const rate = mode === 'skid' ? .17 * t + .073 * sin(t * 2.27) : .193 * t;
+      const pausable = mode === 'skid' || mode === 'fetch';
+      const beat = s.beat ?? 0;
+      const rate = pausable ? .26 + (beat < 1 ? beat : Math.max(1, beat - 1)) * .5 : .193 * t;
       for (let i = 0; i < cells; i++) {
-        const f = loop(rate + i / cells - (check ? 0 : j * .23));
+        const f = loop(rate + i / cells - (check || pausable ? 0 : j * .23));
         const x = (f - .5) * (4.657 - 3.478 / cells);
         const a = Math.min(1, Math.min(f, 1 - f) * 9);
-        const y = mode === 'priority' ? .431 + f * 1.296 : .326 + .72 * wave(i * .377);
+        const y = .326 + .72 * wave(i * .377);
         const h = .062 + a * y;
+        if (pausable) {
+          if (f < 1 / cells && j === 0) track(s, 0, x, .325 + h, z);
+          if (f >= 1 - 1 / cells && j === tracks - 1) track(s, 2, x, .325 + h, z);
+        }
         const color = mode === 'reorder' ? [c.a, c.b, c.gold][(i + j) % 3] : i % 3 ? col : c.ice;
         box(x, .217 + h / 2, z, 3.478 / cells, h, zstep * .627, c.dark);
         box(x, .274 + h, z, 3.476 / cells, .105, zstep * .641, color, .428);
@@ -805,11 +973,12 @@
       }
     }
     if (!bypass && !clocked && !check && mode !== 'reorder') {
-      const x = mode === 'priority' ? 1.684 : -1.48 + 2.96 * wave(t * .274);
-      const h = mode === 'priority' ? 2.247 : 1.774;
+      const x = -1.48 + 2.96 * wave(t * .274);
+      const h = 1.774;
       lane(s, [[x, .213, -1.277], [x, h, -1.277], [x, h, 1.277], [x, .213, 1.277]],
         t * .524, c.gold, .091, .157);
       s.chip(x, h, 0, .639, .337, .817, c.b, .44);
+      track(s, 1, x, h + .168, 0);
     }
   }
 
@@ -869,7 +1038,7 @@
   verify('UVM Market-Data Sequence Gap Detector & Duplicate Suppressor Verification', gaps);
   verify('UVM AXI Multi-ID Read Reorder Verification', conveyor, 3, 6, 'reorder');
   arch('Store Buffer + Store-to-Load Forwarding', conveyor, 1, 6, 'forward');
-  arch('Systolic Priority Queue (min-heap)', conveyor, 1, 8, 'priority');
+  arch('Systolic Priority Queue (min-heap)', priorityQueue);
   arch('Out-of-Order Load/Store Queue', conveyor, 2, 5, 'speculate');
   arch('Dual-Issue Instruction Fetch Queue', conveyor, 2, 4, 'fetch');
   arch('Dual-Clock Asynchronous FIFO', conveyor, 1, 7, 'async');
@@ -889,6 +1058,7 @@
         const col = side < 0 ? c.a : c.b;
         chip(x, .579, z, .866, .721, 2.292 / count, col, .32);
         if (mode === 'dma') {
+          if (i === 0) track(s, side < 0 ? 0 : 2, x, 1.579, z);
           for (let j = 0; j < 3; j++) {
             box(x, 1.073 + j * .229, z, .782, .139, 2.017 / count, j === 2 ? col : c.mid, .269);
           }
@@ -963,6 +1133,7 @@
       }
       const a = [0, y + .276, 0];
       const b = [x, .375 + h, z];
+      if (count === 2) track(s, i ? 0 : 2, ...b);
       const mid = [x * .62, 1.762 + .471 * v, z * .62];
       if (off) {
         s.ring(...mid, .257, .057, c.hot, .63, Math.PI / 2);
@@ -986,6 +1157,7 @@
       const z = ((i + .5) / entries - .5) * 2.614;
       const on = i === selected;
       const value = wave(f - i * .154);
+      if (target && i === 2) track(s, 0, -1.776, .929 + value * .556, z);
       box(-1.776, .529 + value * .278, z, 1.001, .596 + value * .556, 2.208 / entries, on ? c.gold : c.mid, .19);
       box(-1.776, .882 + value * .556, z, 1.047, .121, 2.236 / entries, on ? c.white : c.a, on ? .682 : .248);
     }
@@ -1001,6 +1173,7 @@
       const z = side * .838;
       pad(1.678, .227, z, 1.489, 1.26, col);
       if (target && side < 0) {
+        track(s, 1, 1.677, .49 + 3 * (.256 + .167 * v), z);
         for (let j = 0; j < 4; j++) {
           box(1.677, .39 + j * (.256 + .167 * v), z, 1.144, .215, .913, j % 2 ? c.a : c.mid, .22);
         }

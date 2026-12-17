@@ -107,6 +107,9 @@
   var motionPaused = false;
   var viewer = document.querySelector('.model-viewer');
   var viewerStage = viewer.querySelector('.viewer-stage');
+  var viewerGuide = viewer.querySelector('.viewer-guide');
+  var viewerShow = viewer.querySelector('.viewer-show');
+  var full = viewer.querySelector('.viewer-full');
   var enlarged = null;
   var orbit = 0;
   var pointerX = null;
@@ -120,8 +123,9 @@
     pictureFrame = 0;
     if (document.hidden) return;
     var animate = projectMotionQuery.matches && !motionPaused;
-    // Use full frame rate on scroll and cap ambient motion at 30 fps.
-    if (!dirty && lastFrame !== null && now - lastFrame < 32) {
+    // Allow 60 fps for an individual UHD scene and 30 for ambient grid motion.
+    var frameInterval = enlarged && viewerStage.clientWidth >= 720 ? 15 : 32;
+    if (!dirty && lastFrame !== null && now - lastFrame < frameInterval) {
       pictureFrame = requestAnimationFrame(updatePictures);
       return;
     }
@@ -130,7 +134,8 @@
     dirty = false;
     var viewport = window.innerHeight;
     if (enlarged) {
-      enlarged.draw(.5, elapsed, viewerStage.clientWidth, viewerStage.clientHeight, orbit);
+      enlarged.draw(.5, elapsed, viewerStage.clientWidth, viewerStage.clientHeight, orbit,
+        document.fullscreenElement === viewerShow);
       if (animate) pictureFrame = requestAnimationFrame(updatePictures);
       else lastFrame = null;
       return;
@@ -160,7 +165,7 @@
       var position = clamp((viewport - (track || bounds).top) / (viewport + bounds.height + extra));
       if (animate || model.progress === undefined) model.progress = animate ? position : .5;
       poses.push({ model: model, progress: model.progress,
-        width: stage.clientWidth, height: stage.clientHeight });
+        width: model.picture.clientWidth, height: model.picture.clientHeight });
     });
     poses.forEach(function (pose) {
       var model = pose.model;
@@ -216,7 +221,7 @@
       // Keep the control usable when storage is unavailable.
     }
 
-    var motionButtons = Array.prototype.map.call(document.querySelectorAll('.project-subject, .showcase-controls, .viewer-motion'), function (subject) {
+    var motionButtons = Array.prototype.map.call(document.querySelectorAll('.project-subject, .showcase-controls, .viewer-motion, .screen-motion'), function (subject) {
       var button = document.createElement('button');
       button.type = 'button';
       button.className = 'project-motion-toggle';
@@ -257,8 +262,25 @@
     enlarged = null;
     pointerX = null;
     viewerStage.replaceChildren();
+    viewerGuide.replaceChildren();
     queuePictureUpdate();
   });
+  if (document.fullscreenEnabled && viewerShow.requestFullscreen) {
+    full.hidden = false;
+    full.addEventListener('click', function () {
+      viewerShow.requestFullscreen().catch(function () {
+        full.hidden = true;
+      });
+    });
+    var exitFull = viewer.querySelector('.viewer-exit');
+    exitFull.addEventListener('click', function () {
+      if (document.fullscreenElement === viewerShow) document.exitFullscreen();
+    });
+    document.addEventListener('fullscreenchange', function () {
+      if (viewer.open) (document.fullscreenElement === viewerShow ? exitFull : full).focus({preventScroll:true});
+      queuePictureUpdate();
+    });
+  }
   viewer.addEventListener('keydown', function (event) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
@@ -283,13 +305,20 @@
     var button = document.createElement('button');
     button.type = 'button';
     button.className = 'model-expand';
-    button.title = 'Expand 3D view';
-    button.setAttribute('aria-label', 'Expand 3D view of ' + options.title);
+    button.title = 'Watch the 4K walkthrough';
+    button.setAttribute('aria-label', 'Watch the 4K walkthrough of ' + options.title);
     button.setAttribute('aria-haspopup', 'dialog');
-    button.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/></svg>';
+    button.innerHTML = '<span>4K</span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/></svg>';
     button.addEventListener('click', function () {
-      enlarged = window.PortfolioModels.create(Object.assign({}, options, {featured:true}));
-      if (!enlarged) return;
+      var steps = window.SceneGuide.build(viewerGuide, options, function (index) {
+        enlarged.seek(index, elapsed);
+        queuePictureUpdate();
+      });
+      enlarged = window.PortfolioModels.create(Object.assign({}, options, {uhd:true, guideBar:steps}));
+      if (!enlarged) {
+        viewerGuide.replaceChildren();
+        return;
+      }
       orbit = 0;
       viewerStage.appendChild(enlarged.element);
       viewer.querySelector('#model-title').textContent = options.title;
@@ -320,7 +349,11 @@
       active: null,
       options: { section: sectionId, title: title, seed: seed >>> 0, featured: featured }
     });
-    addExpandButton(stage, projectModels.get(stage).options);
+    var options = projectModels.get(stage).options;
+    if (window.SceneGuide) {
+      options.guideBar = window.SceneGuide.build(stage, options);
+      addExpandButton(stage, options);
+    }
     previewObserver.observe(stage);
   }
 

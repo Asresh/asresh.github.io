@@ -8,6 +8,21 @@
   const scene = (name, draw) => { window.ProjectScenes['rtl:' + name] = draw; };
   const polar = (r, a, y) => [r * cos(a), y, -r * sin(a)];
 
+  // Keyframes are measured in guide steps so each example can be scrubbed
+  // forward and backward without retaining mutable simulation state.
+  function step(s, start, end) {
+    const x = Math.max(0, Math.min(1, ((s.beat ?? 0) - start) / (end - start)));
+    return x * x * (3 - 2 * x);
+  }
+
+  function follow(s, index, x, y, z) {
+    if (s.focus && Math.floor(s.beat) === index) {
+      s.focus[0] = x;
+      s.focus[1] = y;
+      s.focus[2] = z;
+    }
+  }
+
   // Reusable mechanical details: a signal route, storage cassette and bus port.
   function route(s, points, color, phase, size = .12) {
     s.path(points, .034, color, .18);
@@ -42,9 +57,16 @@
     for (const side of pair) {
       const color = side < 0 ? c.a : c.b;
       port(s, -2.08, 1.14, side, color, .43);
-      const line = [[-1.9, 1.14, side], [-1.2, 1.14, side], [-.34, 1.14, 0], [.36, 1.14, 0]];
-      route(s, line, color, t * .55, .17);
-      s.packet(line, t * .55 + .5, .13, color);
+      const line = [[-1.9, 1.14, side], [-1.2, 1.14, side], [-.34, 1.14, 0], [.26, 1.14, 0]];
+      s.path(line, .036, color, .25);
+      // Pairs arrive slightly apart. The late copies shrink away at the gate.
+      for (let j = 0; j < 3; j++) {
+        const delay = j * .19 + (side === 1 ? .28 : 0);
+        const arrival = step(s, delay, 1.11 + delay);
+        const fade = step(s, 1.01 + delay, 1.21 + delay);
+        const size = .15 * (1 - fade);
+        if (size > .004) s.packet(line, arrival * .999, size, color);
+      }
     }
     for (let i = -1; i <= 1; i++) {
       const a = PI / 2 + i * (.25 + .46 * p);
@@ -54,12 +76,21 @@
       ball(.26 + i * .28 + r * cos(v) * cos(a), 1.14 + r * sin(v), -r * cos(v) * sin(a), .115, c.white, .9);
     }
     port(s, 2.04, 1.14, 0, c.ice, .52);
-    route(s, [[.23, 1.14, 0], [2, 1.14, 0]], c.ice, t * 1.1, .19);
+    follow(s, 1, .26, 1.14, 0);
+    s.rod([.23, 1.14, 0], [2, 1.14, 0], .034, c.ice, .2);
+    for (let j = 0; j < 3; j++) {
+      const emit = step(s, 1.76 + j * .25, 2.49 + j * .25);
+      const size = .161 * (step(s, 1.02 + .19 * j, 1.2 + .19 * j) - emit ** 5);
+      if (size > .004) ball(.25 + 1.56 * emit, 1.14, 0, size, c.white, .9);
+    }
   });
 
   scene('Banked Price-Time Matching Engine', s => {
     const { c, t, box, pad, wave, cylinder, ring } = s;
-    const cursor = 3 * wave(t * .24);
+    const focusLane = step(s, .1, .73) - step(s, 2.73, 3);
+    const cursor = 3 * wave(t * .24) * (1 - focusLane) + 2 * focusLane;
+    const fill = step(s, 2, 2.57);
+    const fade = 1 - step(s, 2.63, 2.98);
     for (const side of pair) {
       const color = side < 0 ? c.b : c.hot;
       pad(1.48 * side, .23, 0, 2.05, 3, color);
@@ -69,18 +100,33 @@
         const m = Math.exp(-4 * (cursor - lane) ** 2);
         const length = 1.4 - .56 * m;
         const x = side * (2.29 - length / 2);
-        const h = .44 + (side === 1 ? 3 - lane : lane) * .31;
+        const h = lane === 2 ? 1.04 : .44 + (side === 1 ? 3 - lane : lane) * .31;
         box(x, h / 2 + .23, z, length, h, .52, c.dark);
         box(x, h + .32, z, length, .18, .52, color, .18 + .55 * m);
         box(side * 2.18, h + .43, z, .086, .044, .33, c.light);
-        route(s, [[side * (2.29 - length), h + .3, z], [0, .84, z]], color, phase);
+        const line = [[side * (2.29 - length), h + .3, z], [0, .84, z]];
+        if (lane !== 2) {
+          route(s, line, color, phase, .084);
+          continue;
+        }
+        s.path(line, .044, color, .3);
+        const order = side < 0 ? step(s, .04, .49) : step(s, 1.01, 1.78);
+        const xOrder = side * (2.15 - order * 1.38) * (1 - fill);
+        const size = .185 * (1 - fill) * order;
+        if (size > .003) s.ball(xOrder, 1.51 - fill * .45, z, size, color, .84);
+        if (side < 0) {
+          const second = step(s, .45, .91);
+          const waitX = -2.18 + .61 * second + .73 * fill;
+          if (second * fade > .03) s.ball(waitX, 1.51, z, .185 * second * fade, c.b, .84);
+        }
       }
     }
     cylinder(0, .33, 0, .38, .66, c.mid);
     const z = (cursor - 1.5) * .69;
     box(0, .72, 0, .32, .18, 3.06, c.gold);
-    ring(0, .89, z, .28, .055, c.white, .84);
-    s.ball(0, .95, z, .18, c.a, .88);
+    ring(0, .89, z, .28 + .17 * fill * fade, .055, c.white, .84);
+    s.ball(0, .95 + .27 * fill * fade, z, .119 + .15 * fill * fade, c.a, .88);
+    follow(s, 2, 0, .95 + .27 * fill * fade, z);
   });
 
   scene('Pre-Trade Risk and Execution Gateway', s => {
@@ -89,9 +135,21 @@
     cylinder(0, .24, 0, 1.35, .4, c.dark);
     ring(0, .43, 0, 1.29, .055, c.a, .44);
     ring(0, .55, 0, 1.07, .034, c.b, pulse);
+    const reserve = step(s, 1, 1.73) - step(s, 2.82, 3);
     for (const side of pair) {
       rack(s, 2.04 * side, 0, 4, side < 0 ? c.gold : c.b, t * .4, .85, 1.52);
-      route(s, [[2 * side, 1.24, 0], [0, 1.24, 0]], side < 0 ? c.a : c.b, -side * t * .6, .16);
+      const line = [[2 * side, 1.24, 0], [0, 1.24, 0]];
+      s.path(line, .035, side < 0 ? c.a : c.b, .24);
+      const travel = side < 0 ? step(s, .14, 1.08) : step(s, 2, 2.83);
+      s.packet(line, .999 * (side < 0 ? travel : 1 - travel), .16, side < 0 ? c.a : c.b);
+    }
+    // Five $20 credits. Four lock into the shield's pedestal.
+    for (let i = 0; i < 5; i++) {
+      const progress = i === 0 ? 0 : step(s, .94 + i * .08, 1.53 + i * .08) - step(s, 2.82, 3);
+      const x = -2.04 + progress * (2.04 + (i - 2.5) * .46);
+      const h = (1.47 + i * .151) * (1 - progress) + .55 * progress + .46 * sin(progress * PI);
+      cylinder(x, h, 1.02 * progress, .224, .118, c.gold, .21);
+      ring(x, h + .061, 1.02 * progress, .155, .017, c.light, .39);
     }
     // Floating tapered shield with a separate lit check on the front face.
     const y = 1.49 + pulse * .24;
@@ -106,7 +164,8 @@
     for (const side of pair) {
       path([[0, y + .86, .66], [side, y + .57, .45], [side, y - .24, .45], [0, y - .89, .66]], .046, c.gold, .4);
     }
-    path([[-.54, y, .74], [-.13, y - .36, .8], [.59, y + .4, .71]], .089, c.b, .55 + p * .4);
+    path([[-.54, y, .74], [-.13, y - .36, .8], [.59, y + .4, .71]], .089, reserve > .68 ? c.b : c.mid, (.55 + p * .4) * reserve);
+    follow(s, 1, 0, y, .71);
   });
 
   scene('Ethernet / IPv4 / UDP Front End', s => {
@@ -115,18 +174,28 @@
     box(-1.8, .89, 0, 1.46, 1.33, 2.18, c.light);
     box(-1.05, .9, 0, .085, 1.07, 1.88, c.ink);
     box(-1.8, 1.68, 0, .87, .25, .78, c.dark);
+    const scanX = -.65 + .86 * step(s, 1, 1.91) - .86 * step(s, 2.74, 3);
+    const reading = step(s, .92, 1.22) - step(s, 1.87, 2.11);
+    s.ring(scanX, .94, 0, .97, .052, c.gold, .15 + .71 * reading, PI / 2, PI / 2);
+    follow(s, 1, scanX, 1.91, 0);
     for (let i = 0; i < 8; i++) {
       const z = (i - 3.5) * .205;
       box(-1.61, 1.57, z, 1.03, .04, .102, c.gold);
       const group = i < 2 ? -1 : i < 4 ? 0 : 1;
       const color = [c.a, c.ice, c.b][group + 1];
-      route(s, [[-1.02, .89, z], [-.26, .89, z], [.84, 1.04, group * 1.06 + z * .25], [1.85, 1.04, group * 1.06]], color, t * .52 + i * .12, .088);
+      const line = [[-1.02, .89, z], [-.26, .89, z], [.84, 1.04, group * 1.06 + z * .25], [1.85, 1.04, group * 1.06]];
+      s.path(line, .032, color, .24);
+      const progress = .33 * step(s, .28, 1.19) + .66 * step(s, 1.84, 2.67);
+      if (group === 1) s.packet(line, progress, .088, color);
+      else s.packet(line.slice(0, 2), .99 * step(s, .22 + .12 * i, 1.6), .074, color);
     }
     for (let i = -1; i <= 1; i++) {
       const color = [c.a, c.ice, c.b][i + 1];
-      const y = 1.27 + .48 * wave(t * .53 - i * .15);
+      const received = i === 1 ? step(s, 2.32, 2.67) - step(s, 2.83, 3) : 0;
+      const y = 1.27 + .23 * wave(t * .53 - i * .15) + .48 * received;
       box(1.91, y / 2, i * 1.06, 1.08, y, .86, c.dark);
-      box(1.91, y, i * 1.06, 1.13, .14, .92, color, .37);
+      box(1.91, y, i * 1.06, 1.13, .14, .92, color, .26 + .65 * received);
+      if (i === 1) follow(s, 2, 1.91, y, 1.06);
     }
   });
 
@@ -138,12 +207,15 @@
       const color = side < 0 ? c.b : c.hot;
       for (let i = 0; i < 6; i++) {
         const x = side * (.26 + .37 * i);
+        const active = side < 0 ? 0 : 1;
+        const update = step(s, active + .14, active + .73) - step(s, 2.76, 3);
         const price = .86 + .82 * wave(t * .32 + side * .25 - i * .26) + .09 * i;
-        const qty = .41 + .8 * wave(t * .44 + i * .13);
+        const qty = .41 + .69 * wave(t * .44 + i * .13) + .28 * update;
         if (candles) {
           rod([x, .32, 0], [x, price + .47, 0], .026, c.light);
           box(x, price - .27, 0, .26, qty, .39, color, .35);
-          box(x, .35, .9, .23, .2, qty * .68, color, .24);
+          box(x, .35, .9, .23, .2, qty * .68, color, .18 + .32 * update);
+          if (i === 3) follow(s, active, x, price - .27, 0);
         } else {
           box(x, .26 + qty / 2, 0, .31, qty, 2.25, c.mid);
           box(x, .3 + qty, 0, .32, .14, 2.26, i ? color : c.white, .35);
@@ -152,36 +224,52 @@
       }
       route(s, line, color, -t * .31, .15);
     }
-    if (!candles) s.ring(0, 1.7, 0, .46, .077, c.gold, .7, .32 * sin(t));
+    const quote = step(s, 1.78, 2.35) - step(s, 2.78, 3);
+    if (candles) {
+      for (const side of pair) {
+        const x = side * (1.62 - 1.32 * quote);
+        box(x, .71, 1.19, .48, .11, .51, side < 0 ? c.b : c.hot, .31 + .52 * quote);
+        box(x, .8, 1.19, .31, .07, .31, c.gold, .46);
+      }
+      follow(s, 2, 1.62 - 1.32 * quote, .81, 1.19);
+    } else {
+      s.ring(0, 1.73 + .26 * quote, 0, .46, .077, c.gold, .51 + .41 * quote, .32 * sin(t));
+    }
   }
   scene('Market-by-Order State and Quote Engine', s => depthBook(s, true));
   scene('Direct-Mapped L2 Limit Order Book + BBO Engine', s => depthBook(s, false));
 
-  function clock(s, x, y, z, r, speed, color) {
-    const { t, c, rod, ball, ring } = s;
+  function clock(s, x, y, z, r, speed, color, elapsed = s.t) {
+    const { c, rod, ball, ring } = s;
     rod([x, y, z - .21], [x, y, z], r, c.dark);
     ring(x, y, z, r, .058, color, .35, PI / 2);
     ring(x, y, z + .04, r * .84, .022, c.light, .17, PI / 2);
     for (const scale of [1, .27]) {
-      const a = t * speed * scale;
+      const a = elapsed * speed * scale;
       const d = r * (scale === 1 ? .8 : .48);
       rod([x, y, z + .081], [x + d * sin(a), y + d * cos(a), z + .081], .043, scale === 1 ? c.white : color, .62);
     }
     ball(x, y, z + .105, .095, c.gold);
   }
-  function histogram(s, count, z) {
+  function histogram(s, count, z, trigger = false) {
     const { pad, box, wave, t, c } = s;
     pad(0, .26, z, 4.91, 1.05, c.mid);
     for (let i = 0; i < count; i++) {
       const x = (i + .5 - count / 2) * 4.62 / count;
-      const h = .19 + 1.14 * Math.exp(-((x - .69 * sin(t)) ** 2)) * (.4 + .6 * wave(.48 * t - .23 * i));
+      const sample = !trigger && i === count / 2 ? step(s, 2, 2.44) - step(s, 2.81, 3) : 0;
+      const h = .19 + 1.14 * Math.exp(-((x - .69 * sin(t)) ** 2)) * (.4 + .6 * wave(.48 * t - .23 * i)) + .37 * sample;
       box(x, .26 + h / 2, z, 3.8 / count, h, .68, i > count * .72 ? c.hot : c.a, .28);
-      box(x, h + .27, z, 3.8 / count, .056, .68, c.light, .24);
+      box(x, h + .27, z, 3.8 / count, .056, .68, c.light, .24 + .63 * sample);
+      if (i === count / 2 && sample > 0) follow(s, 2, x, h + .27, z);
+      if (i === 2 && trigger) follow(s, 0, x, h + .27, z);
     }
   }
   scene('Multiclock Latency Telemetry', s => {
     for (let i = -1; i <= 1; i++) clock(s, 1.54 * i, 1.37, -.57, i ? .61 : .81, 2.44 + i, [s.c.b, s.c.gold, s.c.hot][i + 1]);
     histogram(s, 16, .91);
+    const travel = step(s, .33, 1.65);
+    s.path([[-1.54, 1.37, -.35], [1.54, 1.37, -.35]], .018, s.c.mid);
+    s.ball(-1.54 + 3.08 * travel, 1.37, -.35, .136, s.c.white, .84);
   });
   scene('Hardware Nanosecond-Timestamp & Tick-to-Trade Latency Monitor', s => {
     clock(s, 0, 1.23, -.65, 1.13, 5.2, s.c.b);
@@ -198,12 +286,15 @@
       const z = side * .78;
       const y = 1.02 + .35 * side;
       const points = [[1.64 * side, y, z], [-1.64 * side, y, z]];
-      route(s, points, color, .42 * t, .16);
-      for (let i = 0; i < 3; i++) {
-        const x = side * (1.48 - 2.96 * s.loop(.42 * t + i / 3));
-        box(x, y, z, .68, .48, .64, c.dark);
-        box(x - side * .23, y, z, .11, .51, .66, color, .72);
-      }
+      s.path(points, .036, color, .36);
+      const send = side < 0;
+      const travel = send ? .5 * step(s, .09, .98) + .5 * step(s, 1.47, 2.09) : step(s, 2.13, 2.98);
+      const x = side * (1.88 - 3.76 * travel);
+      const wrapped = send ? step(s, .91, 1.42) : 1;
+      box(x, y, z, .71, .46, .56, c.dark);
+      box(x, y + .23, z, .43, .075, .41, color, .63);
+      for (const edge of pair) box(x + edge * .31, y + (1 - wrapped) * .68, z, .13, .55, .66, c.gold, .49);
+      if (send) follow(s, 1, x, y + .24, z);
     }
     s.ring(0, 1.25, 0, 1.14, .051, c.gold, .45, PI / 2, PI / 2 + wave(t * .45) * .55);
   });
@@ -227,14 +318,21 @@
       if (side === 1) chip(1.31, .88, 0, .85, .65, .85, color, .46);
       else for (let i = 0; i < 3; i++) s.box(-1.31, .68 + .29 * i, 0, .83, .23, .79, i === 2 ? color : c.mid);
       const z = side * .5;
-      route(s, [[side * 1.3, 1.2, 0], [side * .71, 1.93, z], [-side * .71, 1.93, z], [-side * 1.3, 1.2, 0]], color, t * .5, .16);
+      const line = [[side * 1.3, 1.2, 0], [side * .71, 1.93, z], [-side * .71, 1.93, z], [-side * 1.3, 1.2, 0]];
+      s.path(line, .042, color, .25);
+      const n = side === -1 ? 5 : 1;
+      for (let i = 0; i < n; i++) {
+        const phase = side === -1 ? step(s, .46 + i * .14, 1.48 + i * .14) : step(s, 2.11, 2.97);
+        s.packet(line, phase * .999, .14, color);
+      }
     }
   });
 
   // Warp issue, control flow and vector operations.
   scene('GPU Warp Scheduler + Register Scoreboard', s => {
     const { c, t, p, box, rod, ring, cylinder, wave, ball } = s;
-    const turn = t * .23;
+    // Inspect the blocked red group, then settle on the cyan ready one.
+    const turn = .625 * step(s, 0, .7) + .375 * step(s, .84, 1.79);
     cylinder(0, .26, 0, 1.27, .46, c.dark);
     ring(0, .49, 0, 1.19, .058, c.gold);
     cylinder(0, .78, 0, .78, .55, c.mid);
@@ -250,27 +348,33 @@
       const fire = wave(distance + .5) ** 20;
       const x = 1.98 * cos(a);
       const z = -1.54 * sin(a);
-      const color = i % 3 === 0 ? c.gold : c.b;
+      const blocked = [2, 5, 7].includes(i);
+      const color = blocked ? c.gold : c.b;
       const h = .48 + fire * .73;
       box(x, h / 2, z, .8, h, .63, c.dark, 0, a);
       box(x, h, z, .81, .12, .64, color, .48 * fire, a);
       for (let j = -1; j <= 1; j++) {
         box(x + .19 * j * sin(a), h + .11, z + .19 * j * cos(a), .54, .074, .104,
-          j === 0 && i % 3 === 0 ? c.hot : c.light, fire, a);
+          j === 0 && blocked ? c.hot : c.light, fire, a);
       }
       rod([x, h, z], [0, 1.36, 0], .026, color, fire);
-      const flight = .5 + 4 * distance;
-      if (flight > 0 && flight < 1) {
-        s.packet([[x, h + .17, z], [0, 1.35 + p * .44, 0]], flight, .124 * sin(PI * flight), c.white);
+      if (i === 0) {
+        const flight = step(s, 1.95, 2.67);
+        if (flight > .001 && flight < .999) {
+          s.packet([[x, h + .17, z], [0, 1.93 + p * .44, 0]], flight, .188 * sin(PI * flight), c.white);
+        }
+        follow(s, 1, x, h + .17, z);
       }
     }
-    const tip = polar(1.25, TAU * turn, 1.67 + p * .28);
+    const tip = polar(1.25, TAU * turn, 1.67 + p * .28 + .08 * sin(t * 2.4));
     ring(0, tip[1], 0, 1.25, .031, c.a, .62);
     ball(...tip, .126, c.white, .95);
+    rod([0, tip[1], 0], tip, .039, c.gold, .56);
+    follow(s, 2, 0, 1.86 + p * .44, 0);
   });
 
   scene('SIMT Reconvergence (IPDOM) Stack', s => {
-    const { t, p, c, box, pad, wave } = s;
+    const { t, p, c, box, pad } = s;
     pad(0, .25, 0, 2.98, 2.4, c.mid);
     for (let i = 0; i < 4; i++) {
       const y = .41 + i * (.33 + p * .105);
@@ -280,12 +384,13 @@
         box((j - 3.5) * .313, y, .942, .24, .123, .046, active ? c.b : c.mid, active ? .6 : 0);
       }
     }
-    const split = wave(t * .29);
+    const split = step(s, .08, .89) - step(s, 2.02, 2.81);
     for (const side of pair) {
       const color = side < 0 ? c.a : c.b;
       const x = side * (.69 + split * 1.07);
       const y = 1.91 + .36 * p + .18 * split;
       s.chip(x, y, 0, 1.23, .26, 1.67, color, .42);
+      follow(s, side < 0 ? 0 : 2, x, y + .13, 0);
       route(s, [[x, y, .68], [side * 2.32, 1.32, 1.02], [side * 2.32, .52, 1.02], [0, .48, 0]], color, t * .36);
     }
   });
@@ -300,14 +405,30 @@
       route(s, [[x, 1.5, -1.55], [x, .74, -.92], [x, .74, 1.48]], c.b, t * .35 - i * .15);
       s.box(-2.19, .48, z, .53, .85, .42, c.a, .25);
       for (let j = 0; j < 4; j++) {
-        const fire = wave(t * .51 - (i + j) / 8) ** 4;
+        const target = i === 2 && j === 2;
+        const hold = step(s, 1.81, 2.18) - step(s, 2.89, 3);
+        const fire = target ? .18 + .82 * hold : .57 * wave(t * .51 - (i + j) / 8) ** 4;
         const h = .53 + fire * 1.23;
         const depth = (j - 1.5) * .68 + .15;
         box(x, .24 + h / 2, depth, .68, h, .57, c.dark);
         box(x, h + .31, depth, .68, .13, .57, fire > .6 ? c.a : c.b, fire * .7);
         box(x, h + .39, depth, .36, .045, .26, c.light, fire);
+        if (target) follow(s, 2, x, h + .39, depth);
       }
     }
+    // Feed two terms from each direction into the same stationary cell.
+    const inputs = [
+      [[-2.19, .91, .49], [-1.58, 1.84, .49], [.58, 1.84, .49], [.58, 1.18, .49]],
+      [[.58, 1.48, -1.54], [.58, 1.88, -1.31], [.58, 1.88, .49], [.58, 1.18, .49]]
+    ];
+    inputs.forEach((points, i) => {
+      const color = i ? c.b : c.a;
+      s.path(points, .029, color, .47);
+      for (let n = 0; n < 2; n++) {
+        const f = step(s, i + n * .27, i + .74 + n * .27);
+        if (f < .999) s.packet(points, f, .144, color);
+      }
+    });
   });
 
   function fabric(s, mode) {
@@ -332,12 +453,33 @@
       box(-1.99, h, z, .92, .13, 2.49 / n, color, .42);
       const lift = mode === 'coalesce' ? 1.21 : 1.18 + (i % 4) * .31;
       const line = [[-1.8, h, z], [-.9, lift, z], [.78, lift, target], [1.68, .85, target]];
-      route(s, line, color, t * .44 - i * .19, .109);
+      if (mode === 'crossbar' && bank === 0) {
+        // Two lanes target bank zero. Only one request may leave at a time.
+        const start = i === 0 ? 1 : 2;
+        const travel = step(s, start, start + .91);
+        s.path(line, .049, color, .4);
+        s.packet(line, .231 + .768 * travel, .152, c.white);
+        if (i === 0) follow(s, 1, -.9, lift, z);
+      } else if (mode === 'coalesce') {
+        s.path(line, .032, color, .16);
+        const travel = step(s, i % 4 * .18, 1.57 + i % 4 * .09);
+        if (travel < .999) s.packet(line.slice(0, 3), travel, .108, color);
+      } else {
+        route(s, line, color, t * .44 - i * .19, .109);
+      }
       if (mode === 'crossbar' || mode === 'switch') box(-.9, lift, z, .18, .18, .19, c.light);
     }
-    if (mode === 'coalesce') for (const side of pair) port(s, .83, 1.1, side * .75, side > 0 ? c.a : c.b, .42);
+    if (mode === 'coalesce') for (const side of pair) {
+      const color = side > 0 ? c.a : c.b;
+      port(s, .83, 1.1, side * .75, color, .42);
+      const merge = step(s, 1.51, 1.93) - step(s, 2.61, 2.99);
+      if (merge > .01) s.ball(.92 + .93 * step(s, 2, 2.78), 1.2, side * .75, .241 * merge, color, .91);
+    }
     if (gather) s.ring(0, 1.43, 0, 1.07, .084, c.gold, .25, PI / 2, t * .55);
-    if (mode === 'switch') carousel(s, 0, 0, .77, 8, t * .25, c.gold);
+    if (mode === 'switch') {
+      carousel(s, 0, 0, .77, 8, t * .25, c.gold);
+      follow(s, 1, ...polar(.77, TAU * (t * .25 + .5), 1.19));
+    }
     if (mode === 'interrupt') s.cylinder(0, .74, 0, .54, 1.42, c.gold);
   }
   scene('SIMT Bank-Conflict Crossbar', s => fabric(s, 'crossbar'));
@@ -352,7 +494,7 @@
     pad(1.74, .23, 0, 1.5, 2.96, c.gold);
     for (let i = 0; i < 4; i++) {
       const z = (i - 1.5) * .69;
-      const pulse = wave(t * .46 - i / 4);
+      const pulse = .28 * wave(t * .46 - i / 4) + .72 * (1 - step(s, .95, 2.03) + step(s, 2.8, 3));
       for (let j = 0; j < 4; j++) {
         const retained = [5, 6, 9, 10][i] & (1 << j);
         const h = retained ? .57 + .47 * pulse : .16;
@@ -362,7 +504,12 @@
         const h = .68 + .66 * (1 - pulse);
         box(1.43 + .62 * j, .24 + h / 2, z, .54, h, .55, j ? c.gold : c.a, .29);
       }
-      route(s, [[-.84, 1.08, z], [.48, 1.78, z / 2], [1.43, 1.17, z]], c.white, t * .46 - i / 4);
+      const line = [[-.84, 1.08, z], [.48, 1.78, z / 2], [1.43, 1.17, z]];
+      s.path(line, .031, c.ice, .21);
+      for (let j = 0; j < 2; j++) {
+        const f = step(s, .71 + j * .47, 1.9 + j * .47);
+        if (f < .999) s.packet(line, f, .114, c.white);
+      }
     }
     s.ring(.48, 1.69, 0, .79, .081, c.light, .27, PI / 2, PI / 2);
   });
@@ -372,11 +519,13 @@
     const { c, t, loop, wave, box, pad } = s;
     const n = topK ? 7 : 9;
     pad(0, .22, -.42, 4.95, 1.68, c.gold);
+    const insert = step(s, 1.26, 1.93) - step(s, 2.81, 3);
     for (let i = 0; i < n; i++) {
       const x = (i - (n - 1) / 2) * 4.72 / n;
       const pick = topK ? i < 3 : i === 0;
       const color = pick ? c.a : c.b;
-      const h = .43 + 1.24 * (topK ? 1 - i / n : i / n) + .28 * wave(t * .4 - i * .082);
+      const score = [9, 7 + insert, 5 + 2 * insert, 4 + insert, 3 + insert, 2 + insert, 1 + insert][i];
+      const h = .36 + (topK ? score * .153 : (i + 1) * .153) + .056 * wave(t * .4 - i * .082);
       box(x, .23 + h / 2, -.44, 3.86 / n, h, 1.23, c.dark);
       box(x, .28 + h, -.44, 3.96 / n, .14, 1.27, color, .39);
       box(x, h + .44, -.44, 2.9 / n, .19, .84, pick ? c.gold : c.mid);
@@ -384,10 +533,15 @@
     }
     for (const side of pair) s.rod([-2.35, .36, 1 + .32 * side], [2.35, .36, 1 + .32 * side], .06, c.mid);
     for (let i = 0; i < 7; i++) {
-      const u = loop(t * .33 + i / 7);
-      const lift = i % 3 ? 0 : wave(u) ** 4;
-      box(2.35 - 4.7 * u, .57 + lift, 1 - lift, .43, .36, .48, i % 3 ? c.mid : c.a, .25);
+      const u = loop(t * .18 + i / 7);
+      box(2.35 - 4.7 * u, .57, 1, .43, .29, .48, c.mid, .11);
     }
+    const x = 1.95 - (topK ? 3.3 : 3) * step(s, .21, 1.91);
+    const intake = step(s, .91, 1.91);
+    const token = 1 - step(s, 1.82, 2.05);
+    if (token > .02) box(x, .91 + 1.31 * intake, 1 - 1.44 * intake, .41 * token, .32 * token, .44 * token, c.a, .57);
+    follow(s, 0, x, .91, 1);
+    follow(s, 1, x, .91 + 1.31 * intake, 1 - 1.44 * intake);
   }
   scene('Hardware Priority Queue', s => ranks(s, false));
   scene('Streaming Top-K Engine', s => ranks(s, true));
@@ -489,7 +643,14 @@
   }
   scene('CORDIC Sine / Cosine', s => {
     const { c, t, ring, rod, ball, pad } = s;
-    const a = t * 1.67;
+    // Aim for 30 degrees by adding or subtracting smaller elementary angles.
+    const goal = PI / 6;
+    let a = 0;
+    for (let i = 0; i < 7; i++) {
+      a += Math.sign(goal - a) * Math.atan(2 ** -i) * step(s, 1 + i * .135, 1.13 + i * .135);
+    }
+    a = (a + (goal - a) * step(s, 1.94, 2.08)) * (1 - step(s, 2.79, 2.99));
+    const target = [-1.37 + .88 * cos(goal), 1.32 + .88 * sin(goal), .11];
     pad(-1.37, .22, 0, 2.28, 1.67, c.mid);
     ring(-1.37, 1.32, 0, 1.04, .106, c.gold, 0, PI / 2);
     ring(-1.37, 1.32, 0, .88, .034, c.ice, .33, PI / 2);
@@ -498,14 +659,20 @@
       ball(-1.37 + cos(b), 1.32 + sin(b), .09, .049, c.light, .5);
     }
     const tip = [-1.37 + .88 * cos(a), 1.32 + .88 * sin(a), .11];
+    ring(...target, .17, .036, c.b, .89, PI / 2);
+    follow(s, 0, ...target);
+    follow(s, 1, ...tip);
     rod([-1.37, 1.32, .11], tip, .055, c.light, .44);
     ball(...tip, .131, c.a, .71);
     for (const i of [0, 1]) {
       const z = i ? -.66 : .66;
       const color = i ? c.a : c.b;
-      trace(s, -.22, 2.42, z, i * PI / 2, .36, 1.67, color);
+      trace(s, -.22, 2.42, z, i * PI / 2 + a, .36, 0, color);
       rod([-.22, 1.16, z], [2.43, 1.16, z], .025, c.mid);
     }
+    const sine = 1.16 + .56 * sin(a);
+    ball(-.22, sine, .66, .115, c.b, .73);
+    follow(s, 2, -.22, sine, .66);
   });
 
   function scan(s, mode) {
@@ -514,14 +681,17 @@
     const cam = mode === 'cam';
     const n = ecc ? 9 : cam ? 6 : 8;
     const m = ecc ? 8 : 5;
-    const position = cam ? loop(.34 * t) : wave(.28 * t);
+    const position = cam
+      ? (.75 + .25 * sin(3.4 * t)) * (1 - step(s, 1.65, 2.23)) + .75 * step(s, 1.65, 2.23)
+      : wave(.28 * t);
     pad(0, .23, 0, 4.98, 2.97, c.mid);
     for (let j = 0; j < m; j++) {
       for (let i = 0; i < n; i++) {
         const x = 4.5 * ((i + .5) / n - .5);
         const z = 2.75 * ((j + .5) / m - .5);
         const hit = Math.abs(position * (cam ? m - 1 : n - 1) - (cam ? j : i)) < .48;
-        const fault = ecc && i === 3 && j === 5;
+        const fault = (ecc && i === 3 && j === 5 && (s.beat ?? 0) < 2.56) ||
+          (mode === 'bist' && i === 7 && j === 1 && (s.beat ?? 0) >= 2);
         const h = fault ? 1.09 + wave(.48 * t) * .41 : hit ? .79 : .34;
         const color = fault ? c.hot : hit ? c.b : ecc && i === 8 ? c.a : (i + j * 3) % 5 < 2 ? c.mid : c.dark;
         box(x, h / 2 + .24, z, 3.9 / n, h, 2.34 / m, color, hit || fault ? .51 : 0);
@@ -533,8 +703,19 @@
       s.cylinder(cam ? side * x : x, .89, cam ? z : side * z, .092, 1.69, c.gold);
     }
     box(cam ? 0 : x, 1.76, cam ? z : 0, cam ? 4.78 : .16, .16, cam ? .16 : 3.09, c.a, .62);
-    if (ecc) s.ring(-.5, 1.93, .516, .37, .047, c.hot, .74);
-    if (!ecc && !cam) route(s, [[-2.3, .85, 1.53], [2.3, .85, 1.53]], c.ice, position, .15);
+    if (ecc) {
+      const fixed = step(s, 2.47, 2.67);
+      s.ring(-.5, 1.93 - 1.19 * fixed, .516, .37, .047, fixed > .5 ? c.b : c.hot, .74);
+      follow(s, 2, -.5, 1.48 - .87 * fixed, .516);
+    } else if (cam) {
+      follow(s, 0, -x, 1.76, z);
+      follow(s, 1, 0, 1.76, z);
+      follow(s, 2, 1.88, 1.01, .55);
+    } else {
+      route(s, [[-2.3, .85, 1.53], [2.3, .85, 1.53]], c.ice, position, .15);
+      follow(s, 1, x, 1.76, 0);
+      follow(s, 2, 1.97, 1.31, -.55);
+    }
   }
   scene('SECDED (72,64) Hamming ECC', s => scan(s, 'ecc'));
   scene('Pipelined Ternary CAM (TCAM) Lookup Engine', s => scan(s, 'cam'));
@@ -623,6 +804,7 @@
     for (const side of pair) {
       const value = side === 1 ? h : 2.7 - h;
       s.cylinder(1.49, value / 2, side * .78, .61, value, side > 0 ? c.a : c.gold);
+      follow(s, side > 0 ? 1 : 2, 1.49, value, side * .78);
       route(s, [[-.53, h, 0], [.43, h, side * .78], [1.49, value + .1, side * .78]], c.ice, t * .58, .144);
     }
   });
@@ -670,21 +852,29 @@
     pad(0, .23, 0, 4.33, 2.62, c.gold);
     for (let i = 0; i < 5; i++) {
       const x = (i - 2) * .87;
-      const h = wave(t * .43 - i / 5);
+      const h = i === 4 ? .92 - .92 * (step(s, 1.25, 1.84) - step(s, 2.78, 2.98)) : .75 + .25 * wave(t * .43 - i / 5);
       const color = h < .36 ? c.hot : c.b;
       for (const side of pair) box(x, 1.19, side, .27, 1.91, .31, c.mid);
       box(x, .92 + h * .96, 0, .41, 1.25, 1.75, c.dark);
       box(x, .38 + h * .96, 0, .45, .18, 1.84, color, .64);
     }
-    for (const side of pair) route(s, [[-2.4, .62, side * .39], [2.4, .62, side * .39]], c.a, t * .43 + side * .13, .17);
+    const orderX = -2.39 + step(s, .11, 2.19) * 3.65;
+    for (const side of pair) s.rod([-2.4, .62, side * .39], [2.4, .62, side * .39], .036, c.a, .19);
+    box(orderX, .63, 0, .48, .42, .93, orderX > 1.14 ? c.hot : c.a, .69);
+    follow(s, 0, orderX, .83, 0);
   });
   scene('Tick-to-Trade Marketable-Order Trigger Engine', s => {
     const { c, t, box, wave } = s;
-    histogram(s, 12, .91);
-    const h = 1.29 + .67 * wave(t * .35);
-    box(0, h, .91, 4.8, .07, 1.16, c.hot, .62);
+    histogram(s, 12, .91, true);
+    const trigger = step(s, .81, 1.55) - step(s, 2.76, 2.98);
+    const h = 1.73 - .72 * trigger;
+    // A thin threshold stays readable without hiding the moving price bars.
+    box(0, h, 1.35, 4.8, .089, .094, c.hot, .62);
+    follow(s, 1, .35, h, 1.35);
     for (let i = 0; i < 3; i++) s.ring(1.41, 1.17, -.64, .28 + i * .33, .062, i === 1 ? c.a : c.ice, .33, PI / 2);
-    route(s, [[-2.29, h, .91], [-1, h, -.65], [1.41, 1.18, -.65]], c.gold, t * .56, .176);
+    const line = [[-2.29, h, 1.35], [-1, h, -.65], [1.41, 1.18, -.65]];
+    s.path(line, .039, c.gold, .27);
+    s.packet(line, .999 * step(s, 1.56, 2.76), .176, c.gold);
   });
 
   scene('AES-128 Block-Cipher Encryption Core (FIPS-197)', s => {
@@ -721,9 +911,10 @@
     pad(0, .23, 0, 4.92, 2.78, c.mid);
     for (let i = 0; i < 5; i++) {
       const x = (i - 2) * .94;
-      const pulse = wave(t * .47 - i / 5);
+      const pulse = .23 * wave(t * .47 - i / 5) + .77 * wave(((s.beat ?? 0) - i * .6) / 3 + .4) ** 8;
       const h = .58 + .87 * pulse;
       s.chip(x, h / 2 + .24, 0, .82, h, 1.94, i === 2 ? c.a : c.b, pulse * .58);
+      if (i % 2 === 0) follow(s, i / 2, x, h + .24, 0);
       for (let j = -1; j <= 1; j++) box(x + .19 * j, .34, 1.09, .12, .21, .41, c.gold);
     }
     route(s, [[1.86, 1.28, 0], [1.86, 2.06, -.89], [-.94, 2.06, -.89], [-.94, 1.19, 0]], c.gold, t * .46, .164);
@@ -847,6 +1038,7 @@
           const z = (j - 2.5) * .46;
           const h = .28 + .79 * wave(.35 * t - i * .044 - j / 6 - side * .19) ** 5;
           box(x, .24 + h / 2, z, .41, h, .37, j % (side === 1 ? 2 : 3) ? c.mid : c.a, h * .37);
+          if (i === 1 && j === (side < 0 ? 0 : 4)) follow(s, side < 0 ? 0 : 2, x, .24 + h, z);
         }
       }
     }
@@ -887,6 +1079,8 @@
     const { c, t } = s;
     trace(s, -2.32, 2.3, -.77, 0, .62, 2.1, c.a);
     trace(s, -2.32, 2.3, .77, PI / 2, .62, 2.1, c.b);
+    follow(s, 0, -2.089, 1.16 + .56 * sin(2.1 * t + .62), -.77);
+    follow(s, 2, 2.069, 1.16 + .56 * sin(2.1 * t + .62 * 19 + PI / 2), .77);
     for (let i = -3; i <= 3; i++) {
       const r = .31 + .17 * cos(2.1 * t + i);
       s.cylinder(i * .73, .56, 0, .24, 1.12, c.mid);
@@ -900,11 +1094,13 @@
     for (let i = 0; i < 4; i++) {
       const x = (i - 1.5) * 1.18;
       const phase = .27 * t - i * .11;
-      const h = .64 + 1.16 * wave(phase);
+      const ready = step(s, .16 + i * .57, .71 + i * .57) - step(s, 2.79, 3);
+      const h = .64 + 1.08 * ready + .08 * wave(phase);
       cylinder(x, .24 + h / 2, -.37, .47, h, c.mid);
       cylinder(x, .31 + h, -.37, .41, .16, c.b, wave(phase));
       for (let j = 0; j < 3; j++) ring(x, .25 + h * (j + 1) / 4, -.37, .47, .04, c.a, wave(phase));
-      s.chip(x, .5, .78, .82, .48, .59, h > 1 ? c.b : c.hot, .52);
+      s.chip(x, .5, .78, .82, .48, .59, ready > .94 ? c.b : c.hot, .52);
+      if (i === 0 || i === 3) follow(s, i ? 2 : 0, x, .31 + h, -.37);
     }
   });
   scene('Per-Lane DDR Read-Eye Training Controller', s => {
@@ -920,18 +1116,25 @@
         route(s, points, color, t * .37 + side * .25);
       }
     }
-    const x = 4.44 * (wave(t * .33) - .5);
+    const center = step(s, 1.16, 2.22) - step(s, 2.88, 3);
+    const x = 4.44 * (wave(t * .33) - .5) * (1 - center) - center * .31 * sin(t) / 1.11;
     s.pad(0, .22, 0, 4.86, 2.21, c.mid);
     s.ring(x, 1.23, 0, 1.09, .057, c.gold, .47, PI / 2, PI / 2);
     s.rod([x, .24, 0], [x, 2.24, 0], .053, c.white, .69);
+    follow(s, 0, x, 1.31, 0);
+    follow(s, 2, x, 1.17, 0);
   });
   scene('SoC Clock Health and Failover Manager', s => {
     for (const side of pair) {
       const color = side > 0 ? s.c.b : s.c.a;
-      clock(s, side * 1.36, 1.29, -.43, 1, side > 0 ? 2.84 : 1.67, color);
-      route(s, [[side * 1.36, .96, -.44], [side * 1.36, .72, 1.11], [0, .72, 1.11]], color, s.t * .48);
+      const failed = side < 0 && (s.beat ?? 0) >= 1;
+      const elapsed = side > 0 ? s.t : Math.min(1, s.beat ?? 0) * TAU / 1.67;
+      clock(s, side * 1.36, 1.29, -.43, 1, side > 0 ? 2.84 : 1.67, failed ? s.c.hot : color, elapsed);
+      const line = [[side * 1.36, .96, -.44], [side * 1.36, .72, 1.11], [0, .72, 1.11]];
+      s.path(line, .037, color, .23);
+      if (!failed && (side < 0 || (s.beat ?? 0) >= 2)) s.packet(line, s.t * .48, .14, color);
     }
-    s.chip(0, .56, 1.11, 1.26, .93, .81, s.wave(.25 * s.t) < .5 ? s.c.a : s.c.b, .66);
+    s.chip(0, .56, 1.11, 1.26, .93, .81, [s.c.a, s.c.hot, s.c.b][Math.floor(s.beat ?? 0)], .66);
   });
   scene('PCIe Transaction Layer Credit Manager and VC Scheduler', s => {
     const { c, t, wave, cylinder } = s;

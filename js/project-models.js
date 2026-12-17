@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   const scenes = window.ProjectScenes = Object.create(null);
+  const guides = window.ProjectGuides = Object.create(null);
   const palettes = {
     rtl: ['#ff8639', '#48e8ff', '#403245'],
     aisystems: ['#30d8ff', '#ffb552', '#173b55'],
@@ -130,7 +131,7 @@
   }
   function view(s,aspect) {
     const phase = s.seed%61;
-    const yaw = s.orbit + .29 + (s.p-.5)*1.42 + .14*sin(.67*s.time+phase) + .11*sin(phase);
+    const yaw = s.orbit + .28 + (s.p-.5)*1.21 + .18*sin(.56*s.time+phase) + .08*sin(phase);
     const pitch = .66 + .11*cos(s.p*PI*2+.7) + .055*sin(s.time*.83+phase);
     const right = [cos(yaw),0,-sin(yaw)];
     const eye = [sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)];
@@ -150,12 +151,15 @@
     s.frame = frame;
     const fit = max(frame[2]/.85, 2*max((frame[0]-left)/aspect, (end-frame[0])/aspect,
       top-frame[1], frame[1]-bottom)/.93);
-    return {right,up,eye,x:frame[0],y:frame[1],height:fit,aspect};
+    // Leave headroom for the callout without letting a connection run off-screen.
+    const height = s.guide ? fit * (s.fullscreen ? 1.29 : s.uhd ? 1.15 : 1.075) : fit;
+    const headroom = s.guide && !s.fullscreen ? height * (s.uhd ? .056 : .035) : 0;
+    return {right,up,eye,x:frame[0],y:frame[1]+headroom,height,aspect};
   }
 
   // Reusable parametric meshes. The vertex shader applies the per-instance
   // dimensions before rounding the edges, so the bevel stays the same width.
-  function mesh(type) {
+  function mesh(type,detail) {
     const data = [];
     function surface(cols,rows,fn) {
       let previous;
@@ -180,15 +184,17 @@
         }
       }
     } else if (type === DRUM) {
-      surface(20,5,(i,j) => {
-        const x=cos(i*PI/10), z=sin(i*PI/10);
+      const slices=detail?80:24;
+      surface(slices,5,(i,j) => {
+        const x=cos(i*2*PI/slices), z=sin(i*2*PI/slices);
         const r=j===0||j===5?0:1, side=j<3?-1:1;
         return [r*x,side,r*z,...(j===2||j===3?[x,0,z]:[0,side,0])];
       });
     } else {
-      const segments = type===RING ? 64 : 20;
-      surface(segments,10,(i,j) => {
-        const a=i*PI*2/segments, b=type===RING?j*PI/5:(j/10-.5)*PI;
+      const segments = type===RING ? (detail?128:64) : (detail?48:20);
+      const rows=detail?24:10;
+      surface(segments,rows,(i,j) => {
+        const a=i*PI*2/segments, b=type===RING?j*PI*2/rows:(j/rows-.5)*PI;
         const n=[cos(a)*cos(b),sin(b),sin(a)*cos(b)];
         return [...(type===RING?[cos(a),0,sin(a)]:n),...n];
       });
@@ -233,6 +239,9 @@
     uniform mat3 sun;
     uniform vec3 sky;
     uniform vec3 eye;
+    uniform vec4 focus;
+    uniform vec3 accent;
+    uniform float shadowScale;
     in vec3 world;
     in vec3 N;
     in vec4 material;
@@ -243,10 +252,11 @@
       vec3 uv = sun*(world+n*.016);
       uv = vec3(uv.xy*.125,-uv.z*.0275)+.5;
       if (max(abs(uv.x-.5),abs(uv.y-.5))>.49) return 1.;
+      uv.xy *= shadowScale;
       uv.z -= .00035;
       float sum=0.;
       for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) {
-        sum += texture(shadows,uv+vec3(float(i),float(j),0.)*.0027);
+        sum += texture(shadows,uv+vec3(float(i),float(j),0.)*.00085);
       }
       return sum/9.;
     }
@@ -254,6 +264,8 @@
       vec3 n = normalize(N);
       float sunlit = visibility(n);
       float emission = material.a;
+      vec3 delta = world-focus.xyz;
+      float beam = focus.w * exp(-1.12*dot(delta,delta));
       if (emission < 0.) {
         vec2 st=world.xz;
         float radius=dot(st,st);
@@ -263,6 +275,9 @@
         vec3 base=mix(vec3(.028,.049,.094),sky,.91*exp(-radius*.079));
         base+=(.024*grid+.075*dotGrid)*exp(-radius*.04);
         base*=mix(.56,1.,sunlit);
+        base+=accent*.116*focus.w*exp(-dot(delta.xz,delta.xz)*.83);
+        // Backlight on the ground plane.
+        base+=vec3(.05,.10,.16)*exp(-.19*dot(st+vec2(.3,2.),st+vec2(.3,2.)));
         base*=1.-.32*exp(-dot(st*vec2(.42,.72),st*vec2(.42,.72)));
         pixel=vec4(base,1.);
         return;
@@ -289,6 +304,12 @@
       vec3 glow = albedo*(1.07+.17*n.y)+vec3(.024)+pow(albedo,vec3(4.))*.16;
       base = mix(base,glow,emission*.82);
       base += vec3(.24)*pow(max(dot(r,l),0.),8.)*emission;
+      // A moving practical light picks out the part currently being explained.
+      base *= 1.-.10*focus.w+.24*beam;
+      base += (.14+.24*edge)*beam*accent;
+      float rim = smoothstep(.42,.68,r.z)*(1.-smoothstep(.68,.74,r.z));
+      base += (.015+.12*edge)*rim*vec3(.89,.96,1.);
+      base += vec3(.052,.086,.13)*pow(1.-max(0.,dot(eye,n)),2.);
       // Soft roll-off into white instead of clipping illuminated faces.
       base = min(base,vec3(.78)) + .22*(1.-exp(-max(base-.78,vec3(0.))*5.4));
       pixel = vec4(base,1.);
@@ -339,7 +360,7 @@
       gl.linkProgram(p);
       if (!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
       const u={};
-      for (const name of ['camera','frame','shape','eye','sky','sun']) u[name]=gl.getUniformLocation(p,name);
+      for (const name of ['camera','frame','shape','eye','sky','sun','focus','accent','shadowScale']) u[name]=gl.getUniformLocation(p,name);
       return {p,u};
     }
 
@@ -354,8 +375,8 @@
       gl.vertexAttribPointer(index,count,gl.FLOAT,false,step*4,offset*4);
       gl.vertexAttribDivisor(index,divisor);
     }
-    const meshes = [BLOCK,BALL,DRUM,RING].map(type=>{
-      const data = mesh(type);
+    const makeMeshes = detail => [BLOCK,BALL,DRUM,RING].map(type=>{
+      const data = mesh(type,detail);
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -365,6 +386,8 @@
       return {vao,count:data.length/6};
     });
 
+    const previewMeshes = makeMeshes(false);
+    let detailMeshes;
     // Directional shadow pass, shared by all miniatures.
     const light=unit([-3,6,3]);
     const lightX=unit(cross(Y,light));
@@ -374,7 +397,7 @@
     const sun=matrix(lightX,cross(light,lightX),light);
     const map=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,map);
-    gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,512,512);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,1536,1536);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -391,8 +414,17 @@
     return function draw(ctx,s,view) {
       if (gl.isContextLost()) return false;
       const {width,height}=ctx.canvas;
+      // Release the UHD backing store on return to the gallery.
+      if (surface.width===3840 && !s.uhd) {
+        surface.width=width;
+        surface.height=height;
+      }
+      if (s.uhd && !detailMeshes) detailMeshes = makeMeshes(true);
+      const meshes = s.uhd ? detailMeshes : previewMeshes;
+      const shadowSize = s.uhd ? 1536 : 512;
       if (surface.width<width) surface.width=width;
       if (surface.height<height) surface.height=height;
+      if (gl.drawingBufferWidth<width || gl.drawingBufferHeight<height) return false;
       if ((s.parts.length+1)*stride>instances.length) instances=new Float32Array((s.parts.length+1)*2*stride);
       s.box(0,-.18,0,46,.10,46,s.c.ink,-1);
       let offset=0;
@@ -426,6 +458,9 @@
         if (pass===lit) {
           gl.uniform3fv(lit.u.eye,view.eye);
           gl.uniform3fv(lit.u.sky,rgb(s.c.sky));
+          gl.uniform4fv(lit.u.focus,s.focus);
+          gl.uniform3fv(lit.u.accent,rgb(s.c.a));
+          gl.uniform1f(lit.u.shadowScale,shadowSize/1536);
           gl.uniformMatrix3fv(lit.u.sun,false,sun);
         }
         for (let i=0;i<meshes.length;i++) {
@@ -437,7 +472,7 @@
           gl.drawArraysInstanced(gl.TRIANGLES,0,m.count,total);
         }
       }
-      render(depth,shadowTarget,512,512,sun,[0,0,.25,.25]);
+      render(depth,shadowTarget,shadowSize,shadowSize,sun,[0,0,.25,.25]);
       const cam = matrix(view.right,view.up,view.eye);
       const frame = [view.x,view.y,2/(view.height*view.aspect),2/view.height];
       render(lit,null,width,height,cam,frame);
@@ -538,7 +573,7 @@
   }
 
   let render;
-  function create({section,title,seed,featured}) {
+  function create({section,title,seed,featured,uhd=false,guideBar}) {
     const canvas=document.createElement('canvas');
     canvas.className='portfolio-model';
     canvas.setAttribute('aria-hidden','true');
@@ -549,26 +584,49 @@
     }
     const s=studio(section);
     s.seed=seed;
+    s.uhd=uhd;
+    if (guideBar) guideBar.setAccent(s.c.a);
+    s.guide=guides[section+':'+title];
+    const stepTime = uhd ? 4 : 2.65;
+    let start, entry;
     const scene=scenes[section+':'+title] || datapath;
-    function draw(progress,seconds,width,height,orbit=0) {
+    function draw(progress,seconds,width,height,orbit=0,fullscreen=false) {
       if (!width || !height) return;
-      const density = min(max(1.25,window.devicePixelRatio||1),2,
-        sqrt((featured?1400000:440000)/(width*height)));
-      const w=Math.round(width*density), h=Math.round(height*density);
+      // Every expanded model renders at a native 16:9 UHD resolution. Cards
+      // supersample at their own aspect ratio to keep scrolling lightweight.
+      const density = min(max(1.65,window.devicePixelRatio||1),2.5,
+        sqrt((featured?2200000:700000)/(width*height)));
+      const w=uhd?3840:Math.round(width*density), h=uhd?2160:Math.round(height*density);
       if (canvas.width!==w || canvas.height!==h) {
         canvas.width=w; canvas.height=h;
         s.frame=null;
       }
       s.parts.length=0;
       s.p=progress;
+      s.fullscreen=fullscreen;
       s.orbit=orbit;
       s.time=seconds;
       s.t=seconds+(progress-.5)*4.8+(seed%73)*.047;
+      if (start === undefined) { start=seconds; entry=progress; }
+      s.beat = min(2.999999, loop(((seconds-start)/stepTime+(progress-entry)*1.42)/3)*3);
+      const beat = Math.floor(s.beat);
+      const pulse = loop(s.beat);
+      s.focus = s.guide ? [...s.guide[beat].slice(1,4), .65+.35*wave(pulse)] : [0,0,0,0];
       scene(s);
       const camera=view(s,w/h);
       if (!render || !render(ctx,s,camera)) software(ctx,s,camera);
+      if (s.guide && window.SceneGuide) {
+        const x = .5+(dot(s.focus,camera.right)-camera.x)/(camera.height*camera.aspect);
+        const y = .5-(dot(s.focus,camera.up)-camera.y)/camera.height;
+        if (guideBar) guideBar.update(beat,pulse);
+        window.SceneGuide.marker(ctx,s.guide[beat][0],beat,x,y,width,s.c.a,pulse,uhd,fullscreen);
+      }
     }
-    return {element:canvas,draw};
+    function seek(index,seconds) {
+      start = seconds - (index + .015)*stepTime;
+      entry = .5;
+    }
+    return {element:canvas,draw,seek};
   }
   window.PortfolioModels={create};
 })();

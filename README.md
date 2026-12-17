@@ -74,8 +74,8 @@ Layout and visual language adapted from [Brittany Chiang's v4](https://v4.britta
 
 ## Project animations
 
-Each card and featured build has a scene keyed by its section ID and displayed title. Look in `js/scenes-rtl.js` for RTL, `js/scenes-logic.js` for verification and architecture, and `js/scenes-systems.js` for AI and co-design. When renaming a project, update its scene key too. A newly synced title gets an animated datapath until its custom scene is added.
+Each card and featured build has a scene keyed by its section ID and displayed title. Look in `js/scenes-rtl.js` for RTL, `js/scenes-logic.js` for verification and architecture, and `js/scenes-systems.js` for AI and co-design. The matching `js/guides-*.js` files define three labeled points on each model. When renaming a project, update both keys. A newly synced title gets an animated datapath until its custom scene is added.
 
-Scene functions use the primitives in `js/project-models.js`. Positive Y points up. Time `t` combines elapsed seconds with scroll travel and `p` gives scroll progress from 0 to 1. The illustrations show how each project works. Their timing is illustrative.
+Scene functions use the primitives in `js/project-models.js`. Positive Y points up. Time `t` combines elapsed seconds with scroll travel and `p` gives scroll progress from 0 to 1. The current step is `Math.floor(s.beat)`, from 0 to 2. For objects that move, update the first three entries in `s.focus` with their current X, Y and Z coordinates. The renderer projects that point through the same camera as the model. Example inputs and timing illustrate the operation of each project.
 
-The page shares one WebGL 2 renderer and falls back to Canvas 2D. Open a scene with its expand button and drag or press the left and right arrow keys to rotate it. Escape closes the viewer. Pause applies across the page, and reduced motion disables automatic movement.
+The page shares one WebGL 2 renderer and falls back to Canvas 2D. Cards render at preview resolution. The 4K button opens a 3840 × 2160 walkthrough with higher detail meshes and shadows. Select any step to replay it, then drag or use the left and right arrow keys to rotate the model. Escape closes the viewer. Pause applies across the page, and reduced motion disables automatic movement.
