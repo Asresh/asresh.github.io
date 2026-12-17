@@ -124,7 +124,7 @@
     if (document.hidden) return;
     var animate = projectMotionQuery.matches && !motionPaused;
     // Allow 60 fps for an individual UHD scene and 30 for ambient grid motion.
-    var frameInterval = enlarged && viewerStage.clientWidth >= 720 ? 15 : 32;
+    var frameInterval = (enlarged && viewerStage.clientWidth >= 720) || visiblePreviews.has(showcaseFrame) ? 15 : 32;
     if (!dirty && lastFrame !== null && now - lastFrame < frameInterval) {
       pictureFrame = requestAnimationFrame(updatePictures);
       return;
@@ -149,12 +149,7 @@
       var track = pin ? pin.track.getBoundingClientRect() : null;
       var model = projectModels.get(stage);
       if (!model) {
-        if (animate && pin) {
-          var travel = track.height - bounds.height;
-          var progress = travel > 1 ? clamp((bounds.top - track.top) / travel) : 0;
-          pin.track.style.setProperty(pin.property, progress.toFixed(4));
-          pin.track.toggleAttribute('data-scene-caption', progress >= pin.captionThreshold);
-        }
+        if (pin && pin.chip) running = pin.chip.update(now, track, bounds, animate) || running;
         return;
       }
       var onScreen = bounds.bottom > 0 && bounds.top < viewport;
@@ -195,6 +190,8 @@
           visiblePreviews.add(stage);
         } else {
           visiblePreviews.delete(stage);
+          var pin = pinnedScenes.get(stage);
+          if (pin && pin.chip) pin.chip.sleep();
           var model = projectModels.get(stage);
           if (model && model.active) {
             model.active.element.remove();
@@ -382,8 +379,9 @@
 
   var showcase = document.getElementById('build-showcase');
   var showcaseFrame = showcase && showcase.querySelector('.showcase-stage');
-  if (previewObserver && showcaseFrame) {
-    pinnedScenes.set(showcaseFrame, { track: showcase, frame: showcaseFrame, property: '--showcase-progress', captionThreshold: .71 });
+  if (previewObserver && showcaseFrame && window.ChipShowcase) {
+    showcase.classList.add('chip-ready');
+    pinnedScenes.set(showcaseFrame, { track: showcase, frame: showcaseFrame, chip: window.ChipShowcase(showcaseFrame) });
     previewObserver.observe(showcaseFrame);
   }
 

@@ -23,7 +23,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="css/styles.css?v=20261217-uhd-guide" />
-  <link rel="stylesheet" href="css/showcase.css?v=20261217-uhd-guide" />
+  <link rel="stylesheet" href="css/showcase.css?v=20261217-silicon" />
   <link rel="stylesheet" href="css/featured-motion.css?v=20261217-uhd-guide" />
 </head>
 <body>
@@ -127,15 +127,24 @@
 
   <section id="build-showcase" class="build-showcase" aria-labelledby="showcase-heading">
     <div class="showcase-stage">
-      <img class="showcase-board" src="assets/portfolio-circuit-4k.webp" width="3840" height="2160"
+      <img class="showcase-board" src="assets/chip-processor.webp" width="3840" height="2160"
         alt="" decoding="async" />
+      <div class="showcase-annotations" aria-hidden="true">
+        <span class="showcase-label">Heat spreader</span>
+        <span class="showcase-label">Silicon die</span>
+        <span class="showcase-label">Interposer</span>
+        <span class="showcase-label">Substrate</span>
+      </div>
       <div class="showcase-copy">
         <h2 id="showcase-heading">From logic to live systems.</h2>
         <p>Explore the FPGA designs, accelerators and networking systems behind my portfolio.</p>
         <a class="showcase-link" href="#rtl">Explore the projects <span aria-hidden="true">↓</span></a>
       </div>
       <div class="showcase-controls">
-        <p class="showcase-prompt" aria-hidden="true">Scroll to zoom <span>↓</span></p>
+        <div class="showcase-prompt" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v17M5 13l7 7 7-7"/></svg>
+          <span class="showcase-chapter">Scroll to explore</span>
+        </div>
       </div>
     </div>
   </section>
@@ -2504,6 +2513,12 @@
 <script src="js/guides-rtl.js?v=20261217-uhd-guide"></script>
 <script src="js/guides-logic.js?v=20261217-uhd-guide"></script>
 <script src="js/guides-systems.js?v=20261217-uhd-guide"></script>
-<script src="js/main.js?v=20261217-uhd-guide"></script>
+<script src="js/chip-board.js?v=20261217-silicon"></script>
+<script src="js/chip-package.js?v=20261217-silicon"></script>
+<script src="js/chip-die.js?v=20261217-silicon"></script>
+<script src="js/chip-mesh.js?v=20261217-silicon"></script>
+<script src="js/chip-shaders.js?v=20261217-silicon"></script>
+<script src="js/chip-showcase.js?v=20261217-silicon"></script>
+<script src="js/main.js?v=20261217-silicon"></script>
 </body>
 </html>

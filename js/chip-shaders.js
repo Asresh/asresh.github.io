@@ -1,0 +1,286 @@
+/* The board, package and its interconnects share an optical axis and one
+   light-space depth map. Luminance is compressed for an 8-bit render target. */
+(function () {
+  'use strict';
+  const head = `#version 300 es
+    precision highp float;
+    precision highp int;
+  `;
+  const projection = `
+    uniform mat3 camera, sun;
+    uniform vec3 center;
+    uniform vec4 lens;
+    uniform vec2 shift;
+    uniform float lift[5];
+    uniform float setback;
+    uniform bool depthOnly;
+    vec4 project(vec3 p) {
+      if (depthOnly) {
+        vec3 q=sun*p;
+        return vec4(q.xy*.1,-q.z/22.,1.);
+      }
+      vec3 q=camera*(p-center);
+      float w=lens.z-q.z;
+      return vec4(q.xy*lens.xy + w*shift, 1.020202*w-2.020202, w);
+    }
+    vec3 anchor(vec3 p, int k) {
+      p.y+=lift[k];
+      if (k==4) p.z-=setback;
+      return p;
+    }
+  `;
+  const solid = head + projection + `
+    layout(location=0) in vec3 vertex;
+    layout(location=1) in vec3 normal;
+    layout(location=2) in vec4 origin;
+    layout(location=3) in vec4 scale;
+    layout(location=4) in vec4 pigment;
+    layout(location=5) in vec4 surface;
+    layout(location=6) in vec2 rotation;
+    out vec3 P, N;
+    out vec2 st;
+    flat out vec4 paint, props;
+    void main() {
+      int group=int(origin.w);
+      vec3 local=vertex*scale.xyz+(normal-vertex)*scale.w;
+      mat2 turn=mat2(rotation.x,-rotation.y,rotation.y,rotation.x);
+      st=.5+.5*local.xz/scale.xz;
+      local.xz=turn*local.xz;
+      P=anchor(local+origin.xyz,group);
+      if (surface.z==5.) {
+        st.y=vertex.y*.5+.5;
+        P.y=origin.y+mix(lift[group],lift[min(4,group+1)],st.y);
+      }
+      N=normal;
+      N.xz=turn*N.xz;
+      paint=pigment;
+      props=surface;
+      gl_Position=project(P);
+    }
+  `;
+  const wire = head + projection + `
+    layout(location=0) in vec4 xyz;
+    layout(location=1) in vec4 pigment;
+    layout(location=2) in vec4 surface;
+    layout(location=3) in vec3 motion;
+    out vec3 P, N;
+    out vec2 st;
+    flat out vec4 paint, props;
+    flat out vec3 signal;
+    void main() {
+      P=anchor(xyz.xyz,int(surface.z));
+      N=vec3(0.,1.,0.);
+      st=vec2(xyz.w/surface.w,surface.w);
+      paint=pigment;
+      props=surface;
+      signal=motion;
+      gl_Position=project(P);
+    }
+  `;
+
+  const material = `
+    precision highp sampler2DShadow;
+    uniform sampler2DShadow shadow;
+    uniform sampler2D logo, silicon, noiseMap;
+    uniform mat3 sun;
+    uniform vec3 eye, center;
+    uniform vec4 light;
+    uniform vec4 lens;
+    in vec3 P, N;
+    in vec2 st;
+    flat in vec4 paint, props;
+    out vec4 pixel;
+    #ifdef TRACK
+      flat in vec3 signal;
+    #endif
+
+    float visibility(vec3 n) {
+      vec3 q=sun*(P+n*.009);
+      vec3 coord=vec3(q.xy*.05,-q.z/44.)+.5;
+      if (max(abs(coord.x-.5),abs(coord.y-.5))>.496) return 1.;
+      coord.z-=.00019;
+      float v=0.;
+      for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) {
+        v+=texture(shadow,coord+vec3(float(i),float(j),0.)*.00074);
+      }
+      return v/9.;
+    }
+    float sq(float x){return x*x;}
+    float sat(float x){return clamp(x,0.,1.);}
+    float streak(float x,float width) {return exp(-sq(x/width));}
+    float bump(vec3 dir,vec3 source,float sharp) {
+      return pow(max(dot(dir,normalize(source)),0.),sharp);
+    }
+    void main() {
+      float time=light.x, progress=light.y, ignition=light.z, burst=light.w;
+      vec3 n=normalize(N);
+      vec3 V=normalize(eye-P);
+      vec3 col=paint.rgb;
+      float metal=paint.a, rough=props.x;
+      vec3 emit=vec3(0.);
+      vec3 cyan=vec3(.17,.79,1.);
+      vec3 orange=vec3(1.,.39,.084);
+      float distanceXZ=length(P.xz);
+      float wave=streak(distanceXZ-2.-max(0.,progress-.818)*62.,.95)*smoothstep(.803,.84,progress);
+      float t=time*.085+progress*1.74;
+      float sweep=sin(t*2.5);
+      float brushing=0.;
+      float onBoard=0.;
+      float die=0.;
+
+      #ifdef TRACK
+        if(signal.y>0.) {
+          float x=fract(st.x-time*.6*signal.y-progress*5.2-signal.x+.5)-.5;
+          float width=clamp(.14/st.y,.016,.13);
+          float flow=streak(x,width)+.42*streak(x+.066,.098)*(1.-smoothstep(-.035,.035,x));
+          vec3 hue=mix(orange,cyan,signal.z);
+          emit+=hue*(.17+5.6*flow+.27*ignition+wave*3.5);
+          emit+=vec3(1.,.95,.8)*streak(x,width*.48)*2.01;
+          col=mix(col,hue,.46);
+        } else {
+          emit+=col*(.08+.89*wave);
+        }
+      #else
+        int mode=int(props.z);
+        if(mode==4) {
+          onBoard=1.;
+          // Directional satin mask on the board and a subtle contact field.
+          float grain=texture(noiseMap,P.xz*vec2(.41,.6)).r;
+          col*=.77+grain*.5;
+          float gap=max(abs(P.x),abs(P.z))-2.12;
+          col*=.25+.75*smoothstep(0.,.5,gap);
+          emit+=vec3(.14,.053,.012)*wave;
+          emit+=vec3(.15,.049,.012)*streak(gap-.15,.34);
+        }
+        if(mode==1 || mode==3) {
+          vec2 uv=(P.xz+vec2(0.,P.y)) * vec2(.008,.72);
+          float fine=texture(noiseMap,uv).r-.5;
+          float coarse=texture(noiseMap,uv*vec2(3.,.17)).r-.5;
+          brushing=fine*.13+coarse*.045;
+          col*=1.+brushing;
+          n=normalize(n+vec3(0.,0.,brushing*.095));
+        }
+        if(mode==3 && N.y>.96) {
+          vec2 mark=texture(logo,st).rg;
+          float edge=texture(logo,st+vec2(.0018,.0029)).r - texture(logo,st-vec2(.0018,.0029)).r;
+          float glint=streak(st.x+st.y*.28-.64-sin(t*3.6)*.85,.165);
+          col=mix(col,vec3(.68,.55,.38),mark.g);
+          col=mix(col,vec3(.99,.762,.48)*(1.+brushing),mark.r);
+          n=normalize(n+edge*vec3(-.62,0.,-.80));
+          col*=1.-.29*mark.r;
+          emit+=mark.r*(vec3(.23,.117,.04)+vec3(1.,.65,.28)*(.08+.21*ignition+.71*glint+1.4*burst));
+          emit+=mark.g*orange*.32;
+          rough=mix(rough,.2,mark.r);
+          metal=.84;
+        }
+        if(mode==2 && N.y>.94) {
+          die=1.;
+          vec3 pattern=texture(silicon,st).rgb;
+          vec3 rainbow=.5+.5*cos(st.x*6.+st.y*2.+V.x*9.+time*.55+vec3(0.,2.1,4.2));
+          float scan=streak(st.x+st.y*.32-.66-.87*sin(t*4.),.08);
+          float cells=pow(.5+.5*sin(dot(floor(st*20.),vec2(2.77,7.4))+time*3.1),6.);
+          col=pattern*(.54+rainbow*.62);
+          emit+=pattern*(.19+scan*.70+.52*cells);
+          emit+=vec3(.09,.35,.66)*scan*.22;
+          metal=.76;
+          rough=.28;
+        }
+        if(mode==5) {
+          float x=fract(st.y*.8+props.w-time*.86-progress*4.+.5)-.5;
+          emit=col*(.09+5.1*streak(x,.091));
+          col*=.17;
+        }
+      #endif
+
+      float lit=visibility(n);
+      vec3 key=normalize(vec3(-4.,8.,3.));
+      vec3 refl=reflect(-V,n);
+      float fresnel=pow(1.-sat(dot(V,n)),3.);
+      float diff=sat(dot(n,key))*lit;
+      float soft=1.-rough;
+      float horizon=pow(sat(1.-abs(refl.y)),3.);
+      // Long studio luminaires: blue edge, warm key and a travelling reflection.
+      vec3 keyStrip=normalize(vec3(-.65+.35*sweep,.77,-.53));
+      float band=streak(dot(refl,normalize(vec3(1.,.02,.52)))-.45*sweep,.042+.18*rough);
+      float panel=bump(refl,keyStrip,12.+soft*34.);
+      float rim=bump(refl,vec3(.85,.28,-.58),14.+36.*soft);
+      vec3 env=vec3(.091,.155,.265)*(.48+.52*n.y);
+      env+=vec3(.35,.63,1.)*(panel*.92+.12*horizon);
+      env+=vec3(1.,.47,.17)*(rim*1.36+.085*horizon);
+      env+=vec3(.89,.93,1.)*(band*.37+1.1*bump(refl,key,44.)*lit)*sat(refl.y+.28);
+      env+=vec3(.6,.25,.12)*bump(refl,vec3(-1.,.09,.57),19.);
+      float local=1.-smoothstep(2.,7.,distanceXZ);
+      float ao=.45+.55*lit;
+      vec3 base=col*(.46+.19*n.y+.64*diff+.15*local)*(.77+.23*lit);
+      vec3 tint=mix(vec3(1.),col*1.3+.11,metal);
+      base+=env*tint*(.28+.82*metal+fresnel)*(.98-.66*rough)*ao*(1.-.85*onBoard)*(1.-.45*die);
+      base+=vec3(.22,.38,.62)*fresnel*soft*(1.-onBoard);
+      base+=vec3(.034,.105,.20)*max(0.,-n.z)*local;
+      base+=vec3(.19,.062,.018)*max(0.,n.z)*local*(.81+.52*ignition);
+      base+=vec3(.25,.085,.018)*burst*local;
+      float flicker=.65+.35*cos(time*4.6+props.w*6.28+2.*P.x+progress*19.);
+      emit+=paint.rgb*props.y*(1.08+2.46*flicker+ignition+wave*3.);
+      vec3 hdr=base*(1.-.40*die)+emit;
+      float haze=smoothstep(4.,13.,distanceXZ);
+      hdr=mix(hdr,vec3(.008,.017,.036),haze*.98);
+      float focus=length(eye-P)-lens.z;
+      float blur=smoothstep(lens.w,lens.w+4.2,abs(focus));
+      pixel=vec4(hdr/(hdr+1.),blur);
+    }
+  `;
+
+  const triangle=head+`
+    out vec2 uv;
+    void main() {
+      uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+      gl_Position=vec4(uv*2.-1.,0.,1.);
+    }
+  `;
+  const bright=head+`
+    uniform sampler2D image;
+    in vec2 uv;
+    out vec4 pixel;
+    void main() {
+      vec3 hi=textureLod(image,uv,1.65).rgb;
+      vec3 energy=hi/max(vec3(.03),1.-hi);
+      float strength=smoothstep(.76,1.58,max(max(energy.r,energy.g),energy.b));
+      pixel=vec4(energy*strength*.38,1.);
+    }
+  `;
+  const grade=head+`
+    uniform sampler2D image, highlights;
+    uniform vec4 light;
+    uniform vec2 viewport;
+    uniform float minLod;
+    in vec2 uv;
+    out vec4 pixel;
+    void main() {
+      float coc=textureLod(image,uv,0.).a;
+      vec3 data=textureLod(image,uv,max(minLod,coc*4.45)).rgb;
+      vec3 hdr=data/max(vec3(.025),1.-data);
+      vec3 glow=textureLod(highlights,uv,1.15).rgb*.56+
+                textureLod(highlights,uv,2.85).rgb*.86+
+                textureLod(highlights,uv,4.55).rgb*1.43+
+                textureLod(highlights,uv,6.).rgb*1.64;
+      hdr+=glow*.53;
+      vec2 screen=(uv-.5)/viewport;
+      float vignette=1.-smoothstep(.16,.82,length(screen))*.65;
+      // A shaft of cool backlight gives depth to the gap above the board.
+      float rising=smoothstep(.18,.4,light.y)*(1.-smoothstep(.55,.68,light.y));
+      vec2 shaft=(screen-vec2(.06,.37))*vec2(2.7,3.2);
+      hdr+=vec3(.021,.085,.165)*exp(-dot(shaft,shaft))*rising;
+      hdr*=vignette;
+      // Highlight shoulder leaves room for the live copper and optical bloom.
+      vec3 mapped=hdr/(.86+hdr*.81);
+      mapped=pow(max(mapped,vec3(0.)),vec3(1.10));
+      float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5;
+      pixel=vec4(mapped+grain*.009,1.);
+    }
+  `;
+
+  window.ChipShaders = {
+    solid, wire, triangle, bright, grade,
+    shade:head+material, traces:head+'#define TRACK\n'+material,
+    depth:head+'void main(){}'
+  };
+})();
