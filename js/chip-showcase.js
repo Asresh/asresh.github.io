@@ -19,22 +19,22 @@
   // The first and last poses belong to the full processor. Between them
   // each assembly has its own viewing angle and time to separate and turn.
   const chapters=[
-    {at:.228, title:'Heat spreader', line:'The copper plate carries heat away from the silicon.',
-      yaw:-.29, pitch:.64, span:6.95, width:8.36, sign:1},
-    {at:.388, title:'Silicon die', line:'Compute blocks exchange data across the on-chip network.',
-      yaw:.16, pitch:1.03, span:6.78, width:7.53, sign:-1},
-    {at:.548, title:'Interposer', line:'Fine copper connections carry signals between chiplets.',
-      yaw:-.32, pitch:.70, span:6.55, width:8.26, sign:1},
-    {at:.708, title:'Substrate', line:'Copper traces route power and signals to the board.',
-      yaw:.32, pitch:.52, span:6.52, width:8.41, sign:-1}
+    {at:.228, title:'Heat spreader', line:'Copper spreads heat from the die across the lid.',
+      yaw:-.37, pitch:.59, span:7.02, width:8.42, sign:1},
+    {at:.388, title:'Silicon die', line:'An on-chip network links the compute blocks and memory banks.',
+      yaw:.21, pitch:1.08, span:6.78, width:7.53, sign:-1},
+    {at:.548, title:'Interposer', line:'Fine copper paths carry signals between chiplets.',
+      yaw:-.28, pitch:.72, span:6.45, width:8.16, sign:1},
+    {at:.708, title:'Substrate', line:'Traces fan out from the chip to the larger contacts on the board.',
+      yaw:.34, pitch:.50, span:6.36, width:8.23, sign:-1}
   ];
   const sweep=(at,p)=>ease(at-.054,at+.004,p);
   const titles=['Scroll to explore','Inside the processor',...chapters.map(s=>s.title),'Reassembly','System online'];
   function shot(p,time,aspect,pointer,mobile) {
     const ramp=(a,b)=>ease(a,b,p);
     const start=ramp(.003,.055);
-    const stack=ramp(.029,.122)*(1-ramp(.887,.954));
-    const reveal=ramp(.929,1);
+    const stack=ramp(.026,.117)*(1-ramp(.899,.947));
+    const reveal=ramp(.94,1);
     const inspection=ramp(.168,.238)*(1-ramp(.818,.883));
     const depth=ease(.89,1.58,aspect);
     const side=aspect>=1.28;
@@ -44,15 +44,18 @@
     // the opposing levers turn back as the cap comes to rest.
     opening[0]=ramp(.001,.044)*(1-ramp(.931,.961));
     let cursor=4;
-    const heroYaw=-.35*(1-start)+.46*exp(-time*1.15)*(1-start);
-    let yaw=mix(heroYaw,-.51,stack)+.36*start*(1-stack)-.73*reveal;
-    yaw+=.12*ramp(.10,.19)*stack;
-    let pitch=mix(.815-.27*exp(-time*1.24)*(1-start)+.23*start,.278,stack)-.205*reveal;
-    let span=mix(6.93-1.32*start,8.85,stack);
-    let width=mix(6.63-.25*start,7.81,stack);
-    let distance=mix(12.7,16.6,stack);
+    // Ease from a low pass over the pins into a three-quarter view. On
+    // re-entry approach the socket from the other side in one continuous arc.
+    const dolly=exp(-time*1.18)*(1-start);
+    const returning=ramp(.788,.884);
+    let yaw=mix(-.44+.62*dolly,-.88,start)+.47*ramp(.066,.166);
+    yaw=mix(yaw,.62-.81*ramp(.882,.967)-.23*reveal,returning);
+    let pitch=mix(.745-.31*dolly+.177*start,.293,stack)-.19*reveal;
+    let span=mix(6.28-.92*start+.25*dolly,8.85,stack);
+    let width=mix(6.32-.18*start,7.81,stack);
+    let distance=mix(11.8,16.6,stack);
     let panX=mobile?0:-.064*stack*depth;
-    let panY=mix(-.032,.046,stack);
+    let panY=mix(.038,.046,stack);
 
     // Follow the selected layer with a small continuous orbit. Neighboring
     // layers enter from below and clear the frame above along the camera's up
@@ -62,18 +65,21 @@
       const k=4-index, age=p-scene.at;
       const enter=index?sweep(scene.at,p):1;
       if (index) cursor-=enter;
-      const orbit=clamp((age+.005)/.134);
-      const turn=scene.sign*(orbit-.65);
-      const open=clamp((age+.003)/.078);
+      const orbit=ease(-.042,.145,age);
+      const turn=scene.sign*(orbit-.59);
+      const open=clamp((age-(k===3?.018:-.003))/(k===3?.065:.082));
       opening[k]=open*(1-ramp(scene.at+.119,scene.at+.17));
-      azimuth=mix(azimuth,scene.yaw+.44*turn,enter);
-      angle=mix(angle,scene.pitch+.21*(.58-orbit),enter);
+      azimuth=mix(azimuth,scene.yaw+.54*turn,enter);
+      angle=mix(angle,scene.pitch+.33*(.58-orbit),enter);
       height=mix(height,scene.span-(1-open)*1.28,enter);
       extent=mix(extent,scene.width-(1-open)*1.82,enter);
-      spin=mix(spin,-.47*turn,enter);
+      spin=mix(spin,-.56*turn,enter);
     });
-    yaw=mix(yaw,azimuth,inspection)+.043*sin(time*.57)+pointer[0]*.086;
-    pitch=mix(pitch,angle,inspection)+.023*sin(time*.72)+pointer[1]*.054;
+    // Dive toward the die before the chiplets part. The tilt and the
+    // focal length follow scroll, so the same details return on rewind.
+    const macro=ramp(.377,.411)*(1-ramp(.411,.459));
+    yaw=mix(yaw,azimuth,inspection)+.047*sin(time*.57)+pointer[0]*.105;
+    pitch=mix(pitch,angle,inspection)+.023*sin(time*.72)+pointer[1]*.061-.21*macro;
     const back=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)];
     const right=[cos(yaw),0,-sin(yaw)];
     const up=cross(back,right);
@@ -87,7 +93,7 @@
       // rails at their ends so the parked layer clears the text in portrait.
       const clearance=side?0:max(1,4.6/aspect-2.2);
       const parked=.75*max(0,abs(delta)-1.15);
-      const offset=min(7.2,max(-7.2,delta*6.26))+
+      const offset=min(7.2,max(-7.2,delta*5.24))+
         Math.sign(delta)*(clearance*ease(.56,1,abs(delta))+parked);
       const hover=.039*sin(time*1.34+k)*opening[k];
       lift[k]=mix(base,stageY-levels[k]+offset*up[1]+hover,inspection);
@@ -107,13 +113,15 @@
         placement[4*k+1]+=rise;
       }
     }
-    distance=mix(distance,13.2,inspection);
-    span=mix(span,height*(side?1.075:1.48),inspection);
-    width=mix(width,extent*(side?1.59:1.06),inspection);
-    panX=mix(panX,side?.151:0,inspection);
-    panY=mix(panY,side?.045:-.064,inspection);
+    distance=mix(distance,12.4,inspection)-3.9*macro;
+    span=mix(span,height*(side?1.06:1.52),inspection);
+    width=mix(width,extent*(side?1.57:1.05),inspection);
+    panX=mix(panX,side?.155+.14*macro:0,inspection);
+    panY=mix(panY,side?.023:-.085,inspection);
+    // Hold the wide framing until the top plate clears the die on return.
+    span+=.67*ramp(.88,.915)*(1-ramp(.915,.952));
     span=mix(span,mobile?11.85:mix(12.6,8.28,depth),reveal);
-    span=max(span,mix(width,mobile?7.48:12.85,reveal)/aspect);
+    span=max(span,mix(width,mobile?7.48:12.85,reveal)/aspect)*(1.-.35*macro);
     panX=mix(panX,mobile?0:mix(.245,.213,depth),reveal);
     panY=mix(panY,mobile?.247:.013,reveal);
     const eye=back.map((v,i)=>v*distance+center[i]);
@@ -122,7 +130,7 @@
     const viewport=[min(1,aspect/sensor),min(1,sensor/aspect)];
     const focal=2*distance/span;
     const lens=[focal*viewport[0]/aspect,focal*viewport[1],distance,
-      mix(1.62,3.48,stack)];
+      mix(1.29,3.48,stack)];
     const shift=[2*panX*viewport[0],2*panY*viewport[1]];
     const project=world=>{
       const v=world.map((x,i)=>x-center[i]);
@@ -133,7 +141,7 @@
       light:[time,p,ramp(.918,.951),exp(-(((p-.945)/.011)**2))]};
   }
 
-  function engine(canvas) {
+  function engine(canvas,exporting=false) {
     const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false});
     if (!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE)<3840) return null;
     const source=window.ChipShaders;
@@ -164,7 +172,7 @@
       }
       const params={};
       gl.useProgram(program);
-      for (const name of ['camera','center','lens','shift','light','eye','viewport','minLod','placement[0]','opening[0]','inspection','depthOnly','antialiased']) {
+      for (const name of ['camera','center','lens','shift','light','eye','viewport','filmWindow','minLod','placement[0]','opening[0]','inspection','depthOnly','antialiased']) {
         params[name]=gl.getUniformLocation(program,name);
       }
       uniforms.set(program,params);
@@ -191,11 +199,14 @@
       if (anisotropy) gl.texParameterf(gl.TEXTURE_2D,anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
         min(8,gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     }
-    for (const [i,art] of [[1,model.artwork()],[2,window.ChipDie(2048)],[7,window.ChipMarkings()]]) {
+    const desktop=matchMedia('(pointer: fine)').matches && (navigator.deviceMemory||8)>=6;
+    const size=(exporting||desktop) && gl.getParameter(gl.MAX_TEXTURE_SIZE)>=4096?4096:2048;
+    for (const [i,art] of [[1,model.artwork(size)],[2,window.ChipDie(size)],[7,window.ChipMarkings()]]) {
       texture(i,trilinear);
       detailFilter();
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,art);
       gl.generateMipmap(gl.TEXTURE_2D);
+      art.width=art.height=1;
     }
     const noise=new Uint8Array(512*512);
     let random=157;
@@ -261,7 +272,6 @@
     const samplesFor=format=>gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
     const colorSamples=samplesFor(gl.RGBA8), depthSamples=samplesFor(gl.DEPTH_COMPONENT24);
     const samples=[4,2].find(n=>colorSamples.includes(n) && depthSamples.includes(n));
-    const desktop=matchMedia('(pointer: fine)').matches && (navigator.deviceMemory||8)>=6;
     let frame,bloom,multi,w=0,h=0;
     function multisample() {
       const fbo=gl.createFramebuffer();
@@ -312,6 +322,7 @@
       gl.uniform3fv(u.eye,pose.eye);
       gl.uniform2fv(u.shift,pose.shift);
       gl.uniform2fv(u.viewport,pose.viewport);
+      gl.uniform4fv(u.filmWindow,pose.filmWindow||[1,1,0,0]);
       gl.uniform1f(u.minLod,pose.minLod);
       gl.uniform4fv(u['placement[0]'],pose.placement);
       gl.uniform1fv(u['opening[0]'],pose.opening);
@@ -320,15 +331,28 @@
       gl.uniform1i(u.antialiased,!!multi);
     }
     let oldLift='',useSamples=false;
-    function draw(pose,landscape) {
+    function draw(pose,tile) {
       if (gl.isContextLost()) return false;
-      const highDensity=desktop && !!samples && pose.minLod<.26;
-      if (w!==(landscape?3840:2160) || highDensity!==useSamples) {
+      // Reproject the original geometry through a smaller off-axis window.
+      // Keep the world, time and shadow map identical across all tiles.
+      if (tile) {
+        const {x,y,width,height,fullWidth,fullHeight}=tile;
+        const sx=width/fullWidth, sy=height/fullHeight;
+        const left=x/fullWidth, bottom=1-(y+height)/fullHeight;
+        const [fx,fy,distance,focus]=pose.lens;
+        pose={...pose,minLod:0,filmWindow:[sx,sy,left,bottom],
+          lens:[fx/sx,fy/sy,distance,focus],
+          shift:[(pose.shift[0]+1-2*left)/sx-1,(pose.shift[1]+1-2*bottom)/sy-1]};
+      }
+      const highDensity=!tile && desktop && !!samples && pose.minLod<.26 && pose.quality===0;
+      const width=tile?.width??pose.filmWidth;
+      const height=tile?.height??pose.filmHeight;
+      if (w!==width || h!==height || highDensity!==useSamples) {
         if (multi) multi.release();
         useSamples=highDensity;
-        if (w!==(landscape?3840:2160)) {
-          canvas.width=w=landscape?3840:2160;
-          canvas.height=h=landscape?2160:3840;
+        if (w!==width || h!==height) {
+          canvas.width=w=width;
+          canvas.height=h=height;
         }
         if (gl.drawingBufferWidth!==w || gl.drawingBufferHeight!==h) return false;
         if (!frame) {
@@ -370,9 +394,14 @@
       gl.viewport(0,0,w,h);
       pass(grade,pose);
       gl.drawArrays(gl.TRIANGLES,0,3);
-      return true;
+      // Never add a blank tile to the archive after a failed GPU allocation.
+      return !tile || (!gl.isContextLost() && gl.getError()===gl.NO_ERROR);
     }
-    return {draw,release};
+    function dispose() {
+      release();
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+    return {draw,release,dispose};
   }
 
   window.ChipShowcase = function (stage,requestFrame=()=>{}) {
@@ -385,15 +414,44 @@
     const portrait=matchMedia('(max-aspect-ratio: 89/100)');
     const chapter=stage.querySelector('.showcase-chapter');
     const panel=stage.querySelector('.chip-detail');
-    let graphics, failed=false, progress, last=null, clock=0, timer;
+    let graphics, failed=false, progress, last=null, clock=0, timer, framePose;
+    let missed=0, quality=0;
+    const dialog=stage.querySelector('.chip-export');
+    window.ChipExport?.(stage,()=>({
+      pose:framePose,landscape:canvas.width>=canvas.height,create:target=>engine(target,true)
+    }),requestFrame);
+
+    // Seeking changes the real scroll position. Wheel, keyboard and touch
+    // all resume from the same pose and the browser keeps its normal history.
+    const rail=stage.querySelector('.chip-chapters');
+    const stops=[0,.148,...chapters.map(c=>c.at+.083),.892,1];
+    const buttons=stops.map((position,i)=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.setAttribute('aria-label',i?titles[i]:'Processor');
+      button.addEventListener('click',()=>{
+        const box=track.getBoundingClientRect();
+        const travel=box.height-stage.getBoundingClientRect().height;
+        window.scrollBy({top:box.top+travel*position,behavior:'smooth'});
+      });
+      rail.append(button);
+      return button;
+    });
     // A close-up changes the camera's focal length and optical center.
     // No upscaled screenshot or extra WebGL context is involved.
     const zoomButton=stage.querySelector('.chip-zoom');
-    let inspecting=false, zoom=0, picked=null, zoomScroll=0;
+    const scaleInput=stage.querySelector('#chip-scale');
+    const readout=stage.querySelector('.chip-loupe output');
+    let inspecting=false, zoom=0, picked, zoomScroll=0, drag, moved=false;
+    scaleInput.addEventListener('input',()=>{
+      readout.value=scaleInput.value+'×';
+      requestFrame();
+    });
     function inspect(enabled,point,redraw=true) {
       inspecting=enabled;
+      drag=null;
       if (enabled) {
-        picked=point;
+        picked=point||framePose.shift.map((v,i)=>.5+v/(framePose.viewport[i]*(i?-2:2)));
         zoomScroll=window.scrollY;
       }
       stage.classList.toggle('is-zoomed',enabled);
@@ -402,18 +460,43 @@
       zoomButton.setAttribute('aria-label',zoomButton.title);
       if (redraw) requestFrame();
     }
-    zoomButton.addEventListener('click',()=>inspect(!inspecting));
+    zoomButton.addEventListener('click',e=>{
+      inspect(!inspecting);
+      if (inspecting && !e.detail) scaleInput.focus({preventScroll:true});
+    });
+    canvas.addEventListener('pointerdown',e=>{
+      if (!e.isPrimary) return;
+      moved=false;
+      if (!inspecting) return;
+      canvas.setPointerCapture(e.pointerId);
+      drag={x:e.clientX,y:e.clientY,origin:picked};
+    });
+    canvas.addEventListener('pointermove',e=>{
+      if (!drag || !e.isPrimary) return;
+      const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+      if (Math.hypot(dx,dy)<4 && !moved) return;
+      moved=true;
+      const scale=scaleInput.valueAsNumber;
+      picked=[clamp(drag.origin[0]-dx/(canvas.clientWidth*scale)),
+        clamp(drag.origin[1]-dy/(canvas.clientHeight*scale))];
+      requestFrame();
+    });
+    canvas.addEventListener('lostpointercapture',()=>{ drag=null; });
     canvas.addEventListener('click',e=>{
+      if (moved) return;
       const r=canvas.getBoundingClientRect();
       inspect(!inspecting,[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
     });
     window.addEventListener('keydown',e=>{
-      if (e.key==='Escape' && inspecting) inspect(false);
+      if (e.key==='Escape' && inspecting && !dialog.open) {
+        if (document.activeElement===scaleInput) zoomButton.focus({preventScroll:true});
+        inspect(false);
+      }
     });
     function closeUp(pose) {
-      const scale=portrait.matches?2.65:2.15;
+      const scale=scaleInput.valueAsNumber;
       for (let i=0;i<2;i++) {
-        const point=picked?(picked[i]-.5)*(i===0?2:-2)*pose.viewport[i]:pose.shift[i];
+        const point=(picked[i]-.5)*(i===0?2:-2)*pose.viewport[i];
         pose.shift[i]=mix(pose.shift[i],(pose.shift[i]-point)*scale,zoom);
         pose.lens[i]*=mix(1,scale,zoom);
       }
@@ -426,6 +509,7 @@
       timer=setTimeout(()=>{
         if (graphics) graphics.release();
         stage.classList.remove('has-chip');
+        timer=null;
       },1400);
     }
     const aim=[0,0], pointer=[0,0];
@@ -448,7 +532,7 @@
           const image=poster.cloneNode();
           image.dataset.view=name;
           image.onload=()=>renderPosters(progress??1);
-          image.src='assets/chip-'+name+'.webp?v=4';
+          image.src='assets/chip-'+name+'.webp?v=5';
           views.at(-1).after(image);
           views.push(image);
         }
@@ -483,20 +567,30 @@
     });
 
     function update(now,box,bounds,animate) {
-      clearTimeout(timer);
+      if (dialog.open) { last=null; return false; }
       const travel=box.height-bounds.height;
       const active=animate && travel>1;
       const onScreen=bounds.top<innerHeight && bounds.bottom>0;
+      // The shared observer preloads a strip outside the viewport. A skip
+      // to the bio can leave the entire scene inside that strip indefinitely.
+      if (!onScreen && animate) {
+        if (!timer && stage.classList.contains('has-chip')) sleep();
+        return false;
+      }
+      clearTimeout(timer);
+      timer=null;
       const paused=!animate && document.documentElement.classList.contains('project-motion-paused');
       const target=active?clamp(-box.top/travel):paused?(progress??0):1;
       const dt=last===null?0:min(.09,(now-last)/1000);
-      if (active) clock+=dt;
+      if (inspecting && abs(window.scrollY-zoomScroll)>2) inspect(false,null,false);
+      // A tiny amount of drift at 1× becomes a large displacement at 20×.
+      // Hold the lens and the pivots still while the viewer inspects them.
+      if (active && !inspecting) clock+=dt;
       const reset=failed || !active || progress===undefined || last===null || abs(target-progress)>.38;
-      progress=reset?target:mix(progress,target,1-exp(-dt*17));
+      if (!inspecting) progress=reset?target:mix(progress,target,1-exp(-dt*17));
       if (abs(target-progress)<.00025) progress=target;
       last=active && onScreen?now:null;
-      if (active) for (let i=0;i<2;i++) pointer[i]=mix(pointer[i],aim[i],1-exp(-dt*5));
-      if (inspecting && abs(window.scrollY-zoomScroll)>2) inspect(false,null,false);
+      if (active && !inspecting) for (let i=0;i<2;i++) pointer[i]=mix(pointer[i],aim[i],1-exp(-dt*5));
       const goal=inspecting?1:0;
       zoom=active?mix(zoom,goal,1-exp(-dt*14)):goal;
       if (abs(zoom-goal)<.001) zoom=goal;
@@ -504,10 +598,17 @@
 
       const index=chapters.filter(item=>progress>item.at-.021).length-1;
       const part=progress<.093?0:progress>=.945?7:progress>=.847?6:index+2;
-      if (chapter.textContent!==titles[part]) chapter.textContent=titles[part];
+      if (rail.dataset.step!==String(part)) {
+        chapter.textContent=titles[part];
+        rail.dataset.step=part;
+        buttons.forEach((b,i)=>{
+          if (i===part) b.setAttribute('aria-current','step');
+          else b.removeAttribute('aria-current');
+        });
+      }
       const info=chapters[index];
       const age=info?progress-info.at:-1;
-      const visibility=ease(-.021,.007,age)*(1-ease(.109,.138,age));
+      const visibility=ease(-.018,.007,age)*(1-ease(.101,.128,age));
       if (info && panel.dataset.section!==String(index)) {
         panel.dataset.section=index;
         panel.querySelector('span').textContent='0'+(index+1)+' / 04';
@@ -525,12 +626,24 @@
         if (!graphics) { fallback(); return false; }
         const pose=shot(progress,clock,bounds.width/bounds.height,pointer,portrait.matches);
         if (zoom) closeUp(pose);
-        // Filter the UHD sensor before the browser scales it down. This
-        // prevents subpixel traces from blinking during the camera sweep.
-        const filmHeight=bounds.width>=bounds.height?2160:3840;
-        const ratio=filmHeight*pose.viewport[1]/(bounds.height*(window.devicePixelRatio||1));
+        // Ignore isolated stalls. Under sustained load first drop MSAA,
+        // then step down the live buffers. A still always gets full detail.
+        if (active && !inspecting && quality<3) {
+          missed=max(0,missed+(dt>.038?1:-2));
+          if (missed>=14) {
+            quality++;
+            missed=0;
+          }
+        }
+        pose.quality=active && !inspecting?quality:0;
+        const landscape=bounds.width>=bounds.height;
+        const longEdge=[3840,3840,2560,1920][pose.quality];
+        pose.filmWidth=landscape?longEdge:longEdge*9/16;
+        pose.filmHeight=landscape?longEdge*9/16:longEdge;
+        const ratio=pose.filmHeight*pose.viewport[1]/(bounds.height*(window.devicePixelRatio||1));
         pose.minLod=max(0,Math.log2(ratio)-.52);
-        if (!graphics.draw(pose,bounds.width>=bounds.height)) { fallback(); return false; }
+        if (!graphics.draw(pose)) { fallback(); return false; }
+        framePose=pose;
         stage.classList.add('has-chip');
         const opacity=ease(.102,.132,progress)*(1-ease(.168,.193,progress))*overlays;
         stage.style.setProperty('--annotation',opacity.toFixed(3));
@@ -551,7 +664,7 @@
         fallback();
         return false;
       }
-      return active && onScreen;
+      return active && onScreen && !(inspecting && zoom===1);
     }
     return {update,sleep};
   };

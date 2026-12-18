@@ -11,6 +11,8 @@
   const bronze = metal('#885338', .32);
   const enamel = { color:'#141c29', metal:.25, rough:.43 };
   const recess = { color:'#070c15', metal:.18, rough:.48 };
+  const latched = { color:'#ff963b', metal:.22, rough:.24, glow:.46 };
+  const released = { color:'#55d4fa', metal:.24, rough:.26, glow:.64 };
 
   window.ChipSocket = function (g) {
     g.layer(0);
@@ -51,8 +53,17 @@
         for (let j=-3; j<=3; j++) {
           block(axis+j*.043,2.501,.066,.027,.009,.028,j%3?gunmetal:bronze);
         }
-        block(side*.755,2.317,.031,.257,.226,.15,gunmetal,.018);
-        block(side*1.18,2.325,.135,.995,.114,.045,bronze,.009);
+        // The jaw covers the blue witness strip when locked. As it swings
+        // clear, expose the plated keeper and its two countersunk tabs.
+        block(side*.755,2.317,.031,.257,.226,.123,gunmetal,.018);
+        block(side*.755,2.317,.151,.202,.184,.018,steel,.006);
+        block(side*.755,2.317,.168,.111,.15,.006,recess);
+        block(side*.755,2.317,.174,.043,.121,.003,released);
+        for (const d of [-1,1]) {
+          block(side*.755+d*.078,2.317,.168,.033,.118,.008,gold);
+          block(side*.755+d*.078,2.317,.176,.019,.03,.002,recess);
+        }
+        block(side*1.284,2.325,.135,.787,.114,.045,bronze,.009);
 
         // Each spring-loaded jaw turns about the fixed bearing. The slot
         // in the lock turns first, then the opposing arms swing clear.
@@ -95,6 +106,15 @@
         // drive. Each opposing pair has mirrored lock positions.
         g.piece();
         stud(axis,v,.184,.152,.056,bronze,.011);
+        // Fixed index stops sit exactly one quarter turn apart. Offset
+        // the first stop towards the outside to clear the moving lever.
+        const start = side*.18;
+        for (let i=0; i<2; i++) {
+          const a=start+i*side*PI*.5;
+          const u=axis+.175*sin(a), z=v+.175*cos(a);
+          block(u,z,.137,.086,.047,.124,gunmetal,.007,a);
+          block(u,z,.26,.062,.031,.006,i?released:latched,0,a);
+        }
         g.piece(0,0,0,side*PI*.5,0,0,...pivot,delay);
         stud(axis,v,.237,.146,.036,steel,.008);
         stud(axis,v,.272,.097,.018,nickel,.006);
@@ -104,6 +124,8 @@
           block(u,z,.273,j%4?.011:.019,j%4?.021:.034,.003,j%4?recess:gold,0,a);
           block(axis+.146*sin(a),v+.146*cos(a),.243,.017,.007,.021,j%4?gunmetal:gold,0,a);
         }
+        block(axis+.117*sin(start),v+.117*cos(start),.273,.026,.052,.005,nickel,0,start);
+        block(axis+.117*sin(start),v+.117*cos(start),.278,.011,.043,.002,recess,0,start);
         g.piece();
       }
     }
