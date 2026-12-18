@@ -24,23 +24,42 @@
   const inscription = { color: '#202937', metal: .22, rough: .52, finish: 'print' };
   const stamp = { color:'#536279', metal:.38, rough:.49 };
   const tinned = { color:'#a58465', metal:.86, rough:.29, finish:'brushed' };
+  const legendInk = { color:'#0c1321', metal:.12, rough:.73, finish:'print' };
+  const enamel = { ...ceramic, finish:'print' };
+  const resistorCodes = ['102', '472', '103', '221'];
+  const typeface = 'Menlo, Consolas, "Liberation Mono", monospace';
 
-  // Eight separate package markings in one texture atlas. Local coordinates
-  // of each device keep its index and fiducials square to its own pin field.
+  // The first two columns hold the memory packages. Three narrow columns
+  // share the same texture and sampler for board silk and component values.
+  const legends = new Map();
+  function reserve(text) {
+    const i = legends.size;
+    legends.set(text, [1024 + (i % 3) * 170, Math.floor(i / 3) * 64]);
+  }
+  for (const prefix of ['U0','U1','D0','C0','C1','R0','TP0','TP1','L0','PM0']) {
+    for (let i = 1; i <= 8; i++) reserve(prefix + i);
+  }
+  for (const value of [...resistorCodes, 'R47', '1R0', '2R2', 'GND']) reserve(value);
+  for (let i = 1; i <= 4; i++) {
+    reserve('J0' + i);
+    reserve('H0' + i);
+  }
+  const atlasWidth = 1536, atlasHeight = Math.max(2048, Math.ceil(legends.size/3)*64);
+
   window.ChipMarkings = function () {
     const art=document.createElement('canvas');
-    art.width=1024;
-    art.height=2048;
+    art.width=atlasWidth;
+    art.height=atlasHeight;
     const c=art.getContext('2d',{alpha:false});
     for (let i=0;i<8;i++) {
       c.save();
       c.translate(512*(i%2),512*Math.floor(i/2));
       c.scale(1,2/3);
       c.fillStyle='#ac0000';
-      c.font='600 68px ui-monospace, monospace';
+      c.font='600 68px '+typeface;
       c.fillText('AKM–0'+(i+1),59,345);
       c.fillStyle='#700000';
-      c.font='500 35px ui-monospace, monospace';
+      c.font='500 35px '+typeface;
       c.fillText('B'+(1+(i>>1))+'   DQ'+(i%2?'8–15':'0–07'),60,409);
       c.fillStyle='#006900';
       c.fillRect(60,232,79,11);
@@ -57,8 +76,30 @@
       }
       c.fillStyle='#500000';
       for (let j=0;j<11;j++) c.fillRect(51+40*j,682,15,j%5===0?29:16);
+      // Position dots over the twenty gull-wing pins and number pin one.
+      c.fillStyle='#940000';
+      c.font='600 20px '+typeface;
+      for (let j=0;j<10;j++) {
+        const x=75+j*40.28;
+        c.fillRect(x-3,39,6,13);
+        c.fillRect(x-3,732,6,13);
+      }
+      c.fillText('1', 101, 78);
+      c.fillText('10', 425, 78);
+      c.fillText('20', 62, 674);
+      c.fillText('11', 425, 674);
+      c.fillStyle='#006400';
+      c.fillRect(60,594,391,2);
+      c.fillStyle='#770000';
+      c.font='500 22px '+typeface;
+      c.fillText('AKM  /  BANK '+(1+(i>>1))+'  /  '+(i%2?'HIGH BYTE':'LOW BYTE'),59,631);
       c.restore();
     }
+    c.font='600 51px '+typeface;
+    c.textAlign='center';
+    c.textBaseline='middle';
+    c.fillStyle='#ee0000';
+    for (const [text, [x,y]] of legends) c.fillText(text,x+85,y+32,148);
     return art;
   };
 
@@ -85,6 +126,15 @@
       const [x, z] = world(u, v);
       g.box(x, base + h / 2, z, w, h, d, material, yaw + angle, bevel);
     }
+    function printed(text, ...body) {
+      const [x,z] = legends.get(text);
+      g.uv(170/atlasWidth, 64/atlasHeight, x/atlasWidth, z/atlasHeight);
+      rect(...body);
+      g.uv();
+    }
+    function silkLabel(text, u, v, h = .094, angle = 0) {
+      printed(text, u, v, .001, h * 170/64, h, .001, legendInk, 0, angle);
+    }
     function disc(u, v, base, r, h, material, bevel = .003) {
       const [x, z] = world(u, v);
       g.cylinder(x, base + h / 2, z, r, h, material, bevel);
@@ -103,12 +153,18 @@
     function pulse(offset, speed, color) {
       return { phase: (phase + offset) % 1, speed, hue: color };
     }
+    const bank = side => q * 2 + (side > 0 ? 2 : 1);
 
     function via(u, v, radius = .051, plating = contact) {
       disc(u, v, .002, radius*1.06, .009, aged);
       disc(u, v, .011, radius, .007, plating, .002);
       disc(u, v, .018, radius * .69, .002, bronzeBore, 0);
       disc(u, v, .020, radius * .54, .002, shadow, 0);
+    }
+    // Square lands keep these small blind vias on the low-poly mesh.
+    function blindVia(u, v, width, metal) {
+      rect(u,v,.006,width,width,.005,metal,0,PI/4);
+      rect(u,v,.011,width*.54,width*.54,.002,bronzeBore,0,PI/4);
     }
     function toe(u, v, wide = .047) {
       rect(u, v, .007, wide, .129, .009, contact);
@@ -128,13 +184,18 @@
       const depth = longAxis ? body : d;
       const h = d * .76;
       rect(u, v, .013, w, depth, h, face, .014);
-      const mark = face===aged ? tinned : stamp;
-      const shift = .15*body;
-      rect(u+(longAxis?0:shift), v+(longAxis?shift:0), h+.0131,
-        longAxis?d*.72:.019, longAxis?.019:d*.72, .001, mark);
-      if (body>.23) {
-        rect(u-(longAxis?0:shift), v-(longAxis?shift:0), h+.0131,
-          longAxis?d*.68:.009, longAxis?.009:d*.68, .001, mark);
+      if (face===ceramic && !longAxis && body>.23) {
+        const value=resistorCodes[(q+Math.round(v*12))%4];
+        printed(value,u,v,h+.0131,body*.53,d*.6,.001,enamel);
+      } else {
+        const mark = face===aged ? tinned : stamp;
+        const shift = .15*body;
+        rect(u+(longAxis?0:shift), v+(longAxis?shift:0), h+.0131,
+          longAxis?d*.72:.019, longAxis?.019:d*.72, .001, mark);
+        if (body>.23) {
+          rect(u-(longAxis?0:shift), v-(longAxis?shift:0), h+.0131,
+            longAxis?d*.68:.009, longAxis?.009:d*.68, .001, mark);
+        }
       }
       for (const end of sides) {
         const shift = end * body * .41;
@@ -170,6 +231,8 @@
       }
       rect(u, v, .423, .657, .626, .099, ferrite, .025);
       rect(u - .176, v - .195, .522, .156, .021, .003, silk);
+      printed(['R47','1R0','2R2'][Math.floor(v)%3],u,v,.522,.5,.184,.002,
+        { ...ferrite, finish:'print' });
     }
 
     // Five independent bundles emerge from each edge. The center bus has a
@@ -227,7 +290,10 @@
           const v = center + end * halfDepth;
           const u = side * b;
           rect(u, v + end * .112, .008, .052, .189, .012, contact);
-          rect(u, v + end * .107, .02, .046, .143, .026, solder);
+          // The tinned heel overlaps a rolled solder fillet and leaves a
+          // gold rim around the foot of each gull-wing lead.
+          rect(u, v + end * .107, .02, .046, .143, .026, solder, .006);
+          rect(u, v + end * .182, .02, .044, .018, .007, tinned);
           rect(u, v + end * .061, .044, .039, .042, .091, tin);
           rect(u, v + end * .014, .118, .041, .128, .03, solder);
         }
@@ -236,7 +302,7 @@
       bracket(middle, center, 1.177, 2 * halfDepth + .502);
       rect(middle, center, .011, 1.033, 2 * halfDepth, .127, shadow, .019);
       rect(middle, center, .128, 1.047, 2 * halfDepth + .01, .155, ceramic, .028);
-      g.uv(.5,.25,side>0?.5:0,q*.25);
+      g.uv(512/atlasWidth,512/atlasHeight,side>0?512/atlasWidth:0,q*512/atlasHeight);
       rect(middle, center, .28, .928, 2 * halfDepth - .112, .014, inscription, .005);
       g.uv();
       disc(middle - .329, start + .175, .293, .032, .006, solder, .001);
@@ -247,6 +313,7 @@
         }
       }
       rect(middle - .416, start - .182, .009, .077, .074, .004, silk);
+      silkLabel('U0'+bank(side),side*2.155,center,.106,-PI/2);
     }
 
     function outsideBus(side) {
@@ -280,24 +347,34 @@
       passive(.54 * side, 2.495, true, ceramic, .184, .087);
       passive(1.462 * side, 2.462, true, ferrite, .188, .084);
       const count = q % 2 ? 5 : 4;
+      const id = bank(side);
+      silkLabel('R0'+id, side*.91, 3.463, .081);
+      // Shared return on the inside, individual taps on the outside.
+      // Keep the registration ticks clear of the resistor lands.
+      line([[side*.748,3.245],[side*.773,3.27],[side*.773,3.637+.199*(count-1)]],
+        .005,.013,aged);
       for (let i = 0; i < count; i++) {
         const v = 3.637 + .199 * i;
         passive(.939 * side, v, false, (i + q) % 3 ? ceramic : aged, .257, .124);
+        line([[side*.773,v],[side*.825,v]],.006,.015,copper);
+        line([[side*1.056,v],[side*1.12,v],[side*1.158,v+.038]],.005,.014,aged);
+        blindVia(side*1.158,v+.038,.034,contact);
       }
       for (let i = 0; i < 6; i++) {
         const v = 3.369 + i * .22;
         rect(.724 * side, v, .004, .029, i % 3 ? .077 : .126, .004, silk);
       }
       via(.748 * side, 3.245, .053, copper);
-      via(1.993 * side, 3.262, .054, copper);
-      via(2.139 * side, 3.414, .054, copper);
-      line([[side * 1.993, 3.262], [side * 2.139, 3.408], [side * 2.139, 4.016]],
-        .005, .028, aged);
+      via(1.993 * side, 3.347, .054, copper);
+      via(2.139 * side, 3.493, .054, copper);
+      line([[side * 1.993, 3.347], [side * 2.139, 3.493], [side * 2.139, 4.016]],
+        .005,.023,aged,pulse(.038*id,.71,hue));
 
       // A bank of tiny status lights in the gap between the outer buses.
       // Alternate populated footprints with unlit sensor pads.
       const populated = side === (q % 2 ? 1 : -1);
       const x = side * 2.139;
+      silkLabel('D0'+id,x,4.183,.084);
       rect(x, 3.841, .006, .176, .527, .028, brushed, .006);
       rect(x, 3.841, .034, .154, .459, .043, ceramic, .01);
       for (let i = -1; i <= 1; i++) {
@@ -313,14 +390,33 @@
         if (i === 1 || i === 4) via(side * 2.422, z, .061, solder);
         else passive(side * 2.422, z, false, i % 2 ? mask : ferrite, .267, .127);
       }
-      const edge = center - halfDepth;
-      line([[side * 1.103, edge - .264], [side * 1.103, 3.957],
-        [side * 1.017, 3.871]], .005, .016, buried);
+      // Return each pair to a plated via on the inside. Keep a separate
+      // supply rail on the outside, clear of the diagonal signal bundle.
+      line([[side*2.539,3.982],[side*2.539,5.212]],.005,.017,aged);
+      for (const i of [1,4]) {
+        const v = 3.982 + i * .246;
+        for (const d of sides) {
+          const u = side * 2.305;
+          line([[u,v+d*.246],[u,v+d*.117],[side*2.422,v]],.006,.016,buried);
+        }
+      }
+      silkLabel('C1'+id,side*2.422,5.363,.087);
+      silkLabel('C0'+id,side*.728,center-.527,.084);
       for (let i = 0; i < 3; i++) {
         const v = center - .301 + i * .302;
         passive(.738 * side, v, false, (i + q) % 2 ? aged : epoxy, .248, .137);
       }
       via(.726 * side, center + .611, .061);
+      // Ground fence beside the memory part. Terminate it at the two
+      // corners of the pin field rather than running through the package.
+      const edge = center - halfDepth;
+      line([[side*2.236,edge],[side*2.236,center+halfDepth],
+        [side*2.318,center+halfDepth+.082]],.005,.016,buried);
+      for (let i = 0; i <= 8; i++) {
+        const v = edge + i * halfDepth * .25;
+        rect(side*2.236,v,.005,.035,.035,.003,i%4 ? aged : contact);
+        rect(side*2.236,v,.008,.02,.02,.002,shadow);
+      }
     }
 
     function corners() {
@@ -328,9 +424,16 @@
       line([[2.117, 2.294], [2.294, 2.294], [2.294, 2.117]], .009, .022, silk);
       line([[2.115, 2.358], [2.358, 2.358], [2.358, 2.115]], .009, .014, aged);
       via(2.507, 2.507, .083);
+      silkLabel('TP0'+bank(-1),2.629,2.629,.069,-PI/4);
       for (const edge of sides) {
         const path = [[2.737, 2.54], [3.755, 3.558], [4.048, 3.558]];
         line(edge === 1 ? path : path.map(([x, z]) => [z, x]), .005, .018, buried);
+        const guard = [[2.638,2.498],[2.768,2.498],[3.767,3.497],[4.048,3.497]];
+        line(edge === 1 ? guard : guard.map(([x,z])=>[z,x]), .005,.013,aged,
+          edge===1 ? pulse(.11,.63,other) : null);
+        for (const v of [3.497,3.558]) {
+          blindVia(edge===1?4.048:v,edge===1?v:4.048,.033,contact);
+        }
       }
       for (let i = 0; i < 5; i++) {
         const u = 2.746 + i * .174;
@@ -343,12 +446,20 @@
         }
       }
       via(3.681, 3.681, .085, solder);
+      silkLabel('TP0'+bank(1),3.803,3.803,.068,-PI/4);
       for (let i = 0; i < 3; i++) {
         const u = 3.948 + i * .234;
         passive(u, u, false, i === 1 ? ceramic : ferrite, .289, .138);
       }
       // Machined board mount with a recessed cross drive.
       const pos = 5.069;
+      silkLabel('H0'+(q+1),pos+.427,pos+.427,.105,-PI/4);
+      // Four pairs of short centering marks surround the plated mount.
+      for (let i = 0; i < 4; i++) {
+        const a=i*PI/2, x=Math.sin(a), z=Math.cos(a);
+        rect(pos+x*.538,pos+z*.538,.005,.017,.083,.003,silk,0,a);
+        rect(pos+x*.589,pos+z*.589,.005,.103,.013,.003,silk,0,a);
+      }
       disc(pos, pos, .001, .478, .028, aged, .006);
       disc(pos, pos, .023, .426, .057, shadow, .013);
       disc(pos, pos, .065, .364, .149, brushed, .034);
@@ -364,12 +475,22 @@
     }
 
     function centerField() {
+      silkLabel('GND',0,4.613,.09);
       for (let i = 0; i < 4; i++) {
         passive(0, 3.268 + i * .294, false, i === 1 ? aged : ceramic, .298, .134);
       }
-      for (const side of sides) via(side * .102, 4.415, .047, solder);
+      for (const side of sides) {
+        via(side * .102, 4.415, .047, solder);
+        line([[side*.204,3.268],[side*.204,4.313],[side*.102,4.415]],
+          .005,.015,aged);
+        for (let i = 0; i < 4; i++) {
+          const v=3.268+i*.294;
+          line([[side*.154,v],[side*.204,v]],.005,.013,copper);
+        }
+      }
       // A shielded link with a row of gold edge contacts and status lamps.
       rect(0, 8.243, .013, 1.732, .79, .226, ceramic, .031);
+      silkLabel('J0'+(q+1),0,7.778,.087);
       rect(0, 8.243, .226, 1.758, .823, .056, brushed, .012);
       rect(0, 8.243, .282, 1.592, .591, .118, epoxy, .025);
       for (let i = 0; i < 12; i++) {
@@ -385,11 +506,47 @@
       }
     }
 
+    // A twelve-lead power controller in each wedge between the outer buses
+    // and the diagonal mounting point. One bank escapes into blind vias.
+    // The other bank bends around the mount towards the power components.
+    function driver(side) {
+      const id=bank(side), u=side*3.69, v=4.532;
+      silkLabel('U1'+id,u,4.133,.089);
+      bracket(u,v,.635,.647,.061);
+      rect(u,v,.012,.397,.566,.041,shadow,.009);
+      rect(u,v,.049,.41,.565,.104,ceramic,.017);
+      printed('PM0'+id,u,v,.153,.303,.116,.001,enamel);
+      rect(u-.126,v-.209,.153,.045,.045,.003,stamp,0,PI/4);
+      rect(u+.012,v+.184,.153,.232,.01,.002,stamp);
+      rect(u+.15,v+.184,.153,.019,.01,.002,contact);
+      for (let i=0;i<6;i++) {
+        const pin=v+(i-2.5)*.091;
+        for (const d of sides) {
+          const x=u+d*.256;
+          rect(x,pin,.005,.099,.058,.013,contact);
+          rect(x,pin,.018,.087,.046,.021,solder);
+          rect(u+d*.218,pin,.032,.038,.042,.062,brushed);
+          rect(u+d*.202,pin,.089,.062,.042,.009,tin);
+        }
+        line([[side*3.41,pin],[side*3.325,pin]],.006,.016,aged);
+        blindVia(side*3.325,pin,.045,copper);
+        const x=4.467-i*.06, bend=5.249+i*.038, end=5.254-i*.088;
+        const path=[[3.961,pin],[x,pin+x-3.961],[x,bend],
+          [end,bend+end-x],[end,6.312]];
+        line(path.map(([a,b])=>[side*a,b]),.006,.018,i%3 ? buried : aged,
+          i===2 ? pulse(id*.072,.76,hue) : null);
+        rect(side*end,6.321,.006,.058,.119,.007,aged);
+        rect(side*end,6.321,.013,.042,.093,.004,tin);
+      }
+      silkLabel('TP1'+id,side*5.034,6.465,.09);
+    }
+
     function outerField(side) {
       // Component populations differ on the four edges. The repeated footprint
       // is intentional, but only the rear edge carries tall power components.
       const height = [.46, .624, .931, .718][q];
       const variant = (q + (side > 0 ? 1 : 0)) % 4;
+      driver(side);
       for (let i = 0; i < 3; i++) {
         const u = (i === 2 ? 2.834 : 2.98) * side;
         const v = 6.303 + i * .711;
@@ -404,6 +561,7 @@
       }
 
       const axis = 5.687 * side;
+      if (variant !== 2) silkLabel('L0'+bank(side),axis,6.457,.105);
       for (let i = 0; i < 3; i++) {
         const v = 6.941 + i * 1.113;
         if (variant === 2) reservoir(axis, v, .431, height + .14, ceramic);

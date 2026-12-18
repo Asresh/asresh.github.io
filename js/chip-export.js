@@ -1,55 +1,90 @@
-/* Render one frozen view as an 80K mosaic. Only the current tile and
-   the ZIP directory are kept in memory. The browser encodes each PNG. */
+/* Stream a frozen view to a ZIP64 mosaic or render one of its PNGs.
+   Both paths sample the same film coordinates, including the filter bleed. */
 (function () {
   'use strict';
 
-  // PNGs are already compressed. Store each as-is and use ZIP64 for the
-  // offsets once the archive passes 4 GiB. Individual tiles fit in 32 bits.
-  function archive(file) {
+  function plan(k,frame) {
+    if (k<4 || k>(frame.maxK||4096) || k%4!==0) return null;
+    const [fullWidth,fullHeight]=frame.landscape?[960*k,540*k]:[540*k,960*k];
+    // Steps of 256 align even the seventh mip of half-resolution bloom.
+    const [w,h]=frame.landscape?[3072,2048]:[2048,3072];
+    const cols=Math.ceil(fullWidth/w), rows=Math.ceil(fullHeight/h);
+    const digits=Math.max(2,String(Math.max(cols,rows)).length);
+    const id=n=>String(n+1).padStart(digits,'0');
+    const name=i=>'chip-'+id(Math.floor(i/cols))+'-'+id(i%cols)+'.png';
+    function tile(i) {
+      const x=i%cols*w, y=Math.floor(i/cols)*h;
+      return {x,y,width:Math.min(w,fullWidth-x),height:Math.min(h,fullHeight-y)};
+    }
+    return {k,fullWidth,fullHeight,w,h,cols,rows,count:cols*rows,name,tile};
+  }
+
+  // Only store the CRC and length per entry (about 11 MB at 4096K).
+  // Reconstruct names and offsets in order when streaming the directory.
+  function archive(file,grid,signal) {
     const table=new Uint32Array(256);
     for (let i=0;i<256;i++) {
       let c=i;
       for (let j=0;j<8;j++) c=(c>>>1)^((c&1)?0xedb88320:0);
       table[i]=c;
     }
-    const directory=[], encoder=new TextEncoder(), limit=0xffffffff;
-    let offset=0;
-    async function add(name,data) {
-      const path=encoder.encode(name);
-      let crc=limit;
-      for (let i=0;i<data.length;i++) crc=table[(crc^data[i])&255]^(crc>>>8);
+    const count=grid.count+1, limit=0xffffffff;
+    const crc=new Uint32Array(count), sizes=new Uint32Array(count);
+    const encoder=new TextEncoder();
+    const name=i=>i===0?'README.txt':grid.name(i-1);
+    function header(i,path,offset,central) {
+      // PNGs are stored as-is. A tile fits in 32 bits even when its offset
+      // needs a ZIP64 extended information field in the central directory.
       const large=offset>=limit;
-      const local=new DataView(new ArrayBuffer(30+path.length));
-      local.setUint32(0,0x04034b50,true);
-      local.setUint16(4,large?45:20,true);
-      local.setUint16(12,33,true); // DOS date, 1980-01-01
-      local.setUint32(14,~crc,true);
-      local.setUint32(18,data.length,true);
-      local.setUint32(22,data.length,true);
-      local.setUint16(26,path.length,true);
-      new Uint8Array(local.buffer,30).set(path);
-
-      const extra=46+path.length;
-      const entry=new DataView(new ArrayBuffer(extra+(large?12:0)));
-      entry.setUint32(0,0x02014b50,true);
-      entry.setUint16(4,45,true);
-      new Uint8Array(entry.buffer,6).set(new Uint8Array(local.buffer,4,26));
-      entry.setUint32(42,large?limit:offset,true);
-      new Uint8Array(entry.buffer,46).set(path);
-      if (large) {
-        entry.setUint16(30,12,true);
-        entry.setUint16(extra,1,true); // ZIP64 extended information
-        entry.setUint16(extra+2,8,true);
-        entry.setBigUint64(extra+4,BigInt(offset),true);
+      const start=central?46:30, bias=central?2:0;
+      const extra=start+path.length;
+      const entry=new DataView(new ArrayBuffer(extra+(central && large?12:0)));
+      entry.setUint32(0,central?0x02014b50:0x04034b50,true);
+      entry.setUint16(4+bias,large?45:20,true);
+      entry.setUint16(12+bias,33,true); // DOS date, 1980-01-01
+      entry.setUint32(14+bias,crc[i],true);
+      entry.setUint32(18+bias,sizes[i],true);
+      entry.setUint32(22+bias,sizes[i],true);
+      entry.setUint16(26+bias,path.length,true);
+      new Uint8Array(entry.buffer,start).set(path);
+      if (central) {
+        entry.setUint16(4,45,true);
+        entry.setUint32(42,large?limit:offset,true);
+        if (large) {
+          entry.setUint16(30,12,true);
+          entry.setUint16(extra,1,true);
+          entry.setUint16(extra+2,8,true);
+          entry.setBigUint64(extra+4,BigInt(offset),true);
+        }
       }
-      directory.push(entry.buffer);
-      await file.write(local.buffer);
+      return entry.buffer;
+    }
+    let offset=0;
+    async function add(i,data) {
+      let c=limit;
+      for (let j=0;j<data.length;j++) c=table[(c^data[j])&255]^(c>>>8);
+      crc[i]=~c;
+      sizes[i]=data.length;
+      const local=header(i,encoder.encode(name(i)),offset,false);
+      await file.write(local);
       await file.write(data);
       offset+=local.byteLength+data.length;
     }
     async function finish() {
-      const size=directory.reduce((n,entry)=>n+entry.byteLength,0);
-      const count=directory.length;
+      let position=0, size=0;
+      const batch=[];
+      for (let i=0;i<count;i++) {
+        const path=encoder.encode(name(i));
+        const entry=header(i,path,position,true);
+        batch.push(entry);
+        size+=entry.byteLength;
+        position+=30+path.length+sizes[i];
+        if (batch.length===1024 || i===count-1) {
+          signal.throwIfAborted();
+          await file.write(new Blob(batch));
+          batch.length=0;
+        }
+      }
       // ZIP64 end record, its locator and the legacy end record.
       const end=new DataView(new ArrayBuffer(56+20+22));
       end.setUint32(0,0x06064b50,true);
@@ -64,91 +99,155 @@
       end.setBigUint64(64,BigInt(offset+size),true);
       end.setUint32(72,1,true);
       end.setUint32(76,0x06054b50,true);
-      end.setUint16(84,count,true);
-      end.setUint16(86,count,true);
+      end.setUint16(84,Math.min(count,65535),true);
+      end.setUint16(86,Math.min(count,65535),true);
       end.setUint32(88,size,true);
       end.setUint32(92,Math.min(offset,limit),true);
-      await file.write(new Blob([...directory,end]));
+      await file.write(end.buffer);
     }
     return {add,finish};
   }
 
-  async function save({canvas,drawTile,onProgress,signal}) {
-    const portrait=canvas.width<canvas.height;
-    const [fullWidth,fullHeight]=portrait?[43200,76800]:[76800,43200];
-    // Multiples of 256 align even the seventh mip of half-resolution bloom.
-    // Overscan lets every filter sample beyond the visible tile edges.
-    const [w,h]=portrait?[2048,3072]:[3072,2048], pad=384;
-    const cols=Math.ceil(fullWidth/w), rows=Math.ceil(fullHeight/h);
-    const id=n=>String(n+1).padStart(2,'0');
-    signal.throwIfAborted();
+  async function save(frame,grid,index,signal,onProgress) {
+    const {fullWidth,fullHeight,w,h,cols,rows,k}=grid;
+    const single=index!==null, total=single?1:grid.count;
     const handle=await window.showSaveFilePicker({
-      suggestedName:'processor-80K.zip',
-      types:[{description:'80K PNG tiles',accept:{'application/zip':['.zip']}}]
+      suggestedName:'processor-'+k+'K'+(single?'-'+grid.name(index):'.zip'),
+      types:[single?{description:'PNG tile',accept:{'image/png':['.png']}}
+        :{description:'PNG mosaic',accept:{'application/zip':['.zip']}}]
     });
     signal.throwIfAborted();
-    const tile=document.createElement('canvas');
-    const ctx=tile.getContext('2d',{alpha:false});
+    const canvas=document.createElement('canvas');
+    const crop=document.createElement('canvas');
+    const ctx=crop.getContext('2d',{alpha:false});
     if (!ctx) throw Error('Cannot encode tiles');
     const file=await handle.createWritable();
+    let renderer;
     try {
-      const zip=archive(file);
-      const info=`Processor | ${fullWidth} x ${fullHeight} pixels
+      signal.throwIfAborted();
+      const zip=single?null:archive(file,grid,signal);
+      if (zip) {
+        const info=`Processor | ${fullWidth} x ${fullHeight} pixels
 Lay out ${cols} columns and ${rows} rows with no gaps or scaling.
 Each chip-ROW-COLUMN.png starts at the top left of a ${w} x ${h} cell.
-Rows run down and columns run right from chip-01-01.png.
+Rows run down and columns run right from ${grid.name(0)}.
 Edge tiles are cropped to the image bounds.
 `;
-      await zip.add('README.txt',new TextEncoder().encode(info));
-      onProgress(0,rows*cols);
-      for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
+        await zip.add(0,new TextEncoder().encode(info));
+      }
+      onProgress(0,total);
+      signal.throwIfAborted();
+      renderer=frame.create(canvas);
+      for (let i=0;i<total;i++) {
         signal.throwIfAborted();
-        const x=c*w, y=r*h;
-        const cw=Math.min(w,fullWidth-x), ch=Math.min(h,fullHeight-y);
-        if (tile.width!==cw) tile.width=cw;
-        if (tile.height!==ch) tile.height=ch;
-        const ok=drawTile({x:x-pad,y:y-pad,width:w+2*pad,height:h+2*pad,fullWidth,fullHeight});
-        if (ok===false) throw Error('Could not render tile');
+        const {x,y,width,height}=grid.tile(index??i);
+        const pad=384;
+        if (crop.width!==width) crop.width=width;
+        if (crop.height!==height) crop.height=height;
+        const area={x:x-pad,y:y-pad,width:w+2*pad,height:h+2*pad,fullWidth,fullHeight};
+        if (!renderer?.draw(frame.pose,area)) throw Error('Could not render tile');
         // Read before yielding, while the WebGL drawing buffer is valid.
-        ctx.drawImage(canvas,pad,pad,cw,ch,0,0,cw,ch);
-        const blob=await new Promise(resolve=>tile.toBlob(resolve,'image/png'));
+        ctx.drawImage(canvas,pad,pad,width,height,0,0,width,height);
+        const blob=await new Promise(resolve=>crop.toBlob(resolve,'image/png'));
         if (!blob) throw Error('Could not encode PNG');
         signal.throwIfAborted();
-        await zip.add(`chip-${id(r)}-${id(c)}.png`,new Uint8Array(await blob.arrayBuffer()));
-        onProgress(r*cols+c+1,rows*cols);
+        if (zip) await zip.add(i+1,new Uint8Array(await blob.arrayBuffer()));
+        else await file.write(blob);
+        onProgress(i+1,total);
       }
       signal.throwIfAborted();
-      await zip.finish();
+      if (zip) await zip.finish();
       signal.throwIfAborted();
       await file.close();
     } catch (error) {
       await file.abort().catch(()=>{});
       throw error;
     } finally {
-      tile.width=tile.height=1;
+      renderer?.dispose();
+      crop.width=crop.height=1;
     }
   }
-  // Freeze the selected view while the modal is open. Wait until a file
-  // is selected before allocating a second renderer for the mosaic.
+
+  // Budget four channels, compression overhead and per-tile metadata.
+  function space(width,height,count) {
+    const bytes=width*height*4.1+count*16384;
+    if (bytes>=1e12) return Math.ceil(bytes/1e12)+' TB';
+    if (bytes>=1e9) return Math.ceil(bytes/1e9)+' GB';
+    return Math.ceil(bytes/1e6)+' MB';
+  }
+
   window.ChipExport=function(stage,snapshot,resume) {
     const dialog=stage.querySelector('.chip-export');
     if (!window.showSaveFilePicker || !dialog.showModal) return;
+    const get=selector=>dialog.querySelector(selector);
     const button=stage.querySelector('.chip-save');
-    const start=dialog.querySelector('.chip-start');
-    const cancel=dialog.querySelector('.chip-cancel');
-    const meter=dialog.querySelector('progress');
-    const status=dialog.querySelector('[role=status]');
+    const start=get('.chip-start'), cancel=get('.chip-cancel');
+    const meter=get('progress'), status=get('[role=status]');
+    const options=get('.chip-options'), k=get('#chip-k'), single=get('#chip-single');
+    const row=get('#chip-row'), col=get('#chip-col'), ack=get('#chip-ack');
+    const coords=get('.chip-coordinates'), warning=get('.chip-confirm');
+    const dimensions=get('.chip-dimensions'), estimate=get('.chip-estimate');
+    const format=n=>n.toLocaleString('en-US');
     let frame, job;
+
+    function preview() {
+      const grid=plan(k.valueAsNumber,frame);
+      const confirm=grid && !single.checked && grid.k>80;
+      start.disabled=true;
+      start.textContent=single.checked?'Save PNG':'Save ZIP';
+      coords.hidden=!single.checked;
+      warning.hidden=!confirm;
+      if (!grid) {
+        dimensions.textContent='Choose a multiple of 4 from 4K to '+k.max+'K.';
+        estimate.textContent='';
+        return;
+      }
+      const {fullWidth,fullHeight,cols,rows,count}=grid;
+      dimensions.textContent=format(fullWidth)+' × '+format(fullHeight)+' px';
+      row.max=rows;
+      col.max=cols;
+      const layout=format(rows)+' rows × '+format(cols)+' columns';
+      let index=null;
+      if (single.checked) {
+        const r=row.valueAsNumber, c=col.valueAsNumber;
+        if (!Number.isInteger(r) || r<1 || r>rows || !Number.isInteger(c) || c<1 || c>cols) {
+          estimate.textContent='Choose a tile within '+layout+'.';
+          return;
+        }
+        index=(r-1)*cols+c-1;
+        const {width,height}=grid.tile(index);
+        estimate.textContent=layout+' · '+format(width)+' × '+format(height)+' px · Up to '+space(width,height,1);
+      } else {
+        const disk=space(fullWidth,fullHeight,count);
+        estimate.textContent=format(count)+' tiles ('+layout+') · Up to '+disk;
+        if (confirm) {
+          get('.chip-confirm span').textContent='I understand the ZIP may need '+disk+' and take hours or days to render.';
+          if (!ack.checked) return;
+        }
+      }
+      start.disabled=false;
+      return {grid,index};
+    }
+
     button.hidden=false;
     button.addEventListener('click',()=>{
       frame=snapshot();
-      dialog.querySelector('.chip-dimensions').textContent=frame.landscape
-        ?'76,800 × 43,200 px':'43,200 × 76,800 px';
+      k.max=frame.maxK||4096;
+      k.value=Math.min(Number(k.defaultValue)||80,Number(k.max));
+      single.checked=ack.checked=false;
+      row.value=col.value=1;
       start.hidden=false;
-      cancel.textContent='Cancel';
       meter.hidden=true;
       status.textContent='';
+      cancel.textContent='Cancel';
+      preview();
       dialog.showModal();
+    });
+    options.addEventListener('input',event=>{
+      if (event.target!==ack) ack.checked=false;
+      status.textContent='';
+      meter.hidden=true;
+      preview();
     });
     dialog.addEventListener('close',()=>{ frame=null; resume(); });
     cancel.addEventListener('click',()=>job?job.abort():dialog.close());
@@ -160,39 +259,34 @@ Edge tiles are cropped to the image bounds.
     });
     start.addEventListener('click',async()=>{
       if (job) return;
+      const selection=preview();
+      if (!selection) return;
+      const {grid,index}=selection;
       job=new AbortController();
-      start.hidden=true;
-      const canvas=document.createElement('canvas');
-      canvas.width=frame.landscape?2:1;
-      canvas.height=frame.landscape?1:2;
-      let renderer;
+      options.disabled=start.hidden=true;
+      cancel.textContent='Cancel';
+      status.textContent='';
       try {
-        await save({
-          canvas,signal:job.signal,
-          drawTile(tile) {
-            renderer??=frame.create(canvas);
-            return !!renderer && renderer.draw(frame.pose,tile);
-          },
-          onProgress(done,total) {
-            meter.hidden=false;
-            meter.max=total;
-            meter.value=done;
-            if (done%10===0) status.textContent='Rendered '+done+' of '+total+' tiles';
-          }
+        await save(frame,grid,index,job.signal,(done,total)=>{
+          meter.hidden=false;
+          meter.max=total;
+          meter.value=done;
+          if (done===total) status.textContent='Finishing file…';
+          else if (done<10 || done%10===0) status.textContent='Rendered '+format(done)+' of '+format(total)+' tiles';
         });
-        status.textContent='Saved the 80K archive.';
+        status.textContent=index===null?'Saved the '+grid.k+'K archive.':'Saved the PNG tile.';
         cancel.textContent='Close';
       } catch (error) {
         if (error.name==='AbortError') dialog.close();
         else {
           meter.hidden=true;
           status.textContent='Export failed. Check available disk space and graphics memory, then retry.';
-          start.hidden=false;
           console.warn('Processor export failed',error);
         }
       } finally {
-        renderer?.dispose();
         job=null;
+        ack.checked=options.disabled=start.hidden=false;
+        if (dialog.open) preview();
       }
     });
   };
