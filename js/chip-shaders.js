@@ -74,26 +74,31 @@
     layout(location=6) in vec2 rotation;
     layout(location=10) in vec4 crop;
     out vec3 P, N, materialPoint;
-    out vec2 st;
+    out vec2 localUV;
+    flat out vec2 uvBase;
     flat out vec4 paint, props;
     void main() {
       int group=int(origin.w);
       vec3 local=vertex*scale.xyz+(normal-vertex)*scale.w;
       materialPoint=local+origin.xyz;
       mat2 turn=mat2(rotation.x,-rotation.y,rotation.y,rotation.x);
-      st=.5+.5*local.xz/scale.xz;
-      st=st*crop.xy+crop.zw;
+      // Keep the fractional coordinates near zero during interpolation.
+      // One pixel at the greatest magnification can be less than one
+      // single-precision step at the far edge of the full die.
+      vec2 mid=crop.zw+.5*crop.xy;
+      uvBase=surface.z==2.?round(mid*64.)/64.:vec2(0.);
+      localUV=(mid-uvBase)+.5*local.xz/scale.xz*crop.xy;
       local.xz=turn*local.xz;
       N=normal;
       N.xz=turn*N.xz;
       P=assemble(local+origin.xyz,group,N);
       if (surface.z==5.) {
-        st.y=vertex.y*.5+.5;
+        localUV.y=vertex.y*.5+.5;
         // Keep both ferrules seated as the layers move apart. Withdraw the
         // contacts before the first individual plate leaves the stack.
         float span=placement[group+1].y-placement[group].y;
         float reach=(1.-smoothstep(0.,.07,inspection.x))*smoothstep(0.,.13,span);
-        P=origin.xyz+mix(placement[group].xyz,placement[group+1].xyz,st.y);
+        P=origin.xyz+mix(placement[group].xyz,placement[group+1].xyz,localUV.y);
         P.xz+=local.xz*reach;
         P.y+=local.y;
         if (reach<=.001) P=vec3(0.,-.5,0.);
@@ -137,14 +142,16 @@
     uniform vec2 inspection;
     flat in float subject;
     in vec3 P, N;
-    in vec2 st;
     flat in vec4 paint, props;
     out vec4 pixel;
     #ifdef TRACK
+      in vec2 st;
       flat in vec3 signal;
       in float flank;
     #else
       in vec3 materialPoint;
+      in vec2 localUV;
+      flat in vec2 uvBase;
     #endif
 
     float visibility(vec3 n) {
@@ -164,7 +171,40 @@
     float bump(vec3 dir,vec3 source,float sharp) {
       return pow(max(dot(dir,normalize(source)),0.),sharp);
     }
+    #ifndef TRACK
+      ${window.ChipMicro || ''}
+      // A recessed maker's mark. The two stems of the A meet a crossbar
+      // and the two branches of the K share the right-hand stem.
+      float stamp(vec2 q) {
+        vec2 a=q+vec2(.22,0.);
+        float legs=abs(abs(a.x)-.17-.34*a.y);
+        float crossbar=max(abs(a.y-.17),abs(a.x)-.21);
+        float k=min(abs(q.x-.14),abs(q.x-.14-.68*abs(q.y)));
+        return max(abs(q.y)-.47,min(k,min(legs,crossbar))-.057);
+      }
+      // At close range the recessed diamond field resolves into rows of
+      // microstamps and concentric cuts. Widths are in stamp coordinates.
+      void engineTurned(vec2 p, inout vec3 col, inout float relief) {
+        vec2 lattice=vec2(p.x+p.y,p.x-p.y)*89.;
+        float px=max(length(dFdx(lattice)),length(dFdy(lattice)));
+        if(px>.1) return;
+        vec2 cell=fract(lattice)-.5;
+        vec2 q=vec2(cell.x+cell.y,cell.x-cell.y);
+        float ring=length(q)-.53;
+        float groove=abs(ring)-.016;
+        float fine=1.-smoothstep(.01,.085,px);
+        float cut=1.-smoothstep(-px,px,groove);
+        float inset=1.-smoothstep(-px,px,.44*stamp(q*2.25));
+        float bevel=1.-smoothstep(.002,.013+px,abs(groove-.013));
+        relief+=fine*(bevel*.15-cut*.32);
+        col=mix(col,col*(1.-.65*cut)+vec3(.19,.28,.41)*bevel*.58,fine);
+        col=mix(col,vec3(.58,.39,.17),inset*fine*.79);
+      }
+    #endif
     void main() {
+      #ifndef TRACK
+        vec2 st=localUV+uvBase;
+      #endif
       float time=light.x, progress=light.y, ignition=light.z, burst=light.w;
       vec3 n=normalize(N);
       vec3 V=normalize(eye-P);
@@ -191,6 +231,13 @@
         float resolved=1.-smoothstep(.4,1.35,fwidth(flank));
         float edge=streak(flank-.72,.19);
         col*=1.+resolved*(edge*.61-.64*smoothstep(.67,1.,abs(flank)));
+        // Parallel striations and a plated shoulder run through bends.
+        float detail=1.-smoothstep(.004,.038,fwidth(flank));
+        if (detail>0.) {
+          float copper=texture(noiseMap,vec2(st.x*st.y*1.3,flank*1.7)).r-.5;
+          col*=1.+detail*(.26*copper+.37*streak(abs(flank)-.86,.036)
+            -.42*streak(abs(flank)-.81,.016)+.06*cos(81.*flank));
+        }
         rough=mix(rough,.17,edge*resolved);
         if(signal.y>0.) {
           float x=fract(st.x-time*.46*signal.y-progress*4.7-signal.x+.5)-.5;
@@ -216,6 +263,14 @@
           vec2 grid=P.xz*133.;
           vec2 cloth=cos(grid*6.28318)*(1.-smoothstep(vec2(.14),vec2(.55),fwidth(grid)));
           col*=1.+.062*cloth.x*cloth.y;
+          if (max(abs(dFdx(grid.x)),abs(dFdy(grid.y)))<.14) {
+            // Pick out warp and weft below the translucent solder mask.
+            float over=smoothstep(-.22,.22,cloth.x-cloth.y);
+            float fiber=texture(noiseMap,grid*vec2(.063,.34)).r;
+            float yarn=mix(cos(grid.x*81.68),cos(grid.y*81.68),over);
+            float fade=1.-smoothstep(.009,.04,length(fwidth(grid)));
+            col*=1.+fade*(.16*yarn+.52*(fiber-.5));
+          }
           float gap=max(abs(P.x),abs(P.z))-2.12;
           col*=.25+.75*smoothstep(0.,.5,gap);
           emit+=vec3(.14,.053,.012)*wave;
@@ -232,6 +287,18 @@
           // magnification. They average to neutral in the wide shot.
           float striae=texture(noiseMap,uv*vec2(.073,3.7)).r-.5;
           brushing=fine*.28+coarse*.082+tooth*.15+striae*.22;
+          float footprint=length(fwidth(uv));
+          if (footprint<.00067) {
+            // Directional lapping passes, narrow tool scratches, and
+            // isotropic pores on the exposed alloy. The mip chain filters
+            // each scale before the next coarser finish takes over.
+            float strut=texture(noiseMap,uv*vec2(.93,31.)).r-.5;
+            float grit=texture(noiseMap,uv*64.).r-.5;
+            float pore=texture(noiseMap,uv*293.).r-.5;
+            float scratch=texture(noiseMap,(uv+vec2(0.,uv.x*.072))*vec2(1.7,121.)).r;
+            float relief=.32*strut+.33*grit+.24*pore-.46*smoothstep(.79,.97,scratch);
+            brushing+=relief*(1.-smoothstep(.00014,.00067,footprint));
+          }
           col*=1.+brushing;
           rough=clamp(rough+brushing*.35,.12,.72);
           n=normalize(n+vec3(0.,0.,brushing*.144));
@@ -264,6 +331,9 @@
           vec2 facet=vec2(st.x+st.y,st.x-st.y)*89.;
           vec2 lines=cos(facet*6.28318)*(1.-smoothstep(vec2(.12),vec2(.55),fwidth(facet)));
           col*=.73+.15*lines.x*lines.y;
+          float relief=0.;
+          engineTurned(st,col,relief);
+          n=normalize(n+vec3(.32,0.,.42)*relief);
           col=mix(col,vec3(.67,.44,.18),mark.g);
           col=mix(col,vec3(.99,.762,.48)*(1.+brushing),mark.r);
           n=normalize(n+edge*vec3(-.54,0.,-.69));
@@ -289,6 +359,9 @@
           emit+=vec3(.03,.37,.76)*flash*(.08+trace*.73);
           metal=.76;
           rough=.28;
+          #ifdef CHIP_MICRO
+            microDie(localUV,uvBase,pattern,time+progress*8.,col,emit,rough);
+          #endif
         }
         if(mode==5) {
           float x=fract(st.y*.8+props.w-time*.86-progress*4.+.5)-.5;
@@ -418,6 +491,10 @@
       vec2 pos=(floor(uv/texel)+.5)*texel;
       float z=depthAt(pos);
       float size=2.*z*texel.y/lens.y;
+      // When adjacent samples differ by less than a 24-bit depth step,
+      // the depth staircase would cast horizontal bars on a flat surface.
+      float confidence=smoothstep(1.,5.,size*16777216./(z*z));
+      if (confidence==0.) return 0.;
       float nearContact=pairOcclusion(pos,vec2(3.,0.)*texel,z,3.*size)
                        +pairOcclusion(pos,vec2(0.,3.)*texel,z,3.*size);
       float middle=pairOcclusion(pos,vec2(6.,6.)*texel,z,8.5*size)
@@ -426,7 +503,7 @@
                       +pairOcclusion(pos,vec2(-4.,17.)*texel,z,17.5*size);
       float broad=pairOcclusion(pos,vec2(27.,-18.)*texel,z,32.5*size)
                  +pairOcclusion(pos,vec2(18.,27.)*texel,z,32.5*size);
-      return min(.70,.182*nearContact+.17*middle+.135*farContact+.088*broad);
+      return confidence*min(.70,.182*nearContact+.17*middle+.135*farContact+.088*broad);
     }
     void main() {
       vec3 hi=textureLod(image,uv,1.).rgb;
