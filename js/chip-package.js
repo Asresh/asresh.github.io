@@ -936,7 +936,8 @@
       const yaw = [.022, -.044, -.021, .049][index];
       const pitch = [.26, .106, -.22, .131][index];
       const roll = [-.02, -.355, .027, .343][index];
-      piece(dx, dy, dz, yaw, pitch, roll, px, .795, pz, .083 + index * .021);
+      const delay = .083 + index * .021;
+      piece(dx, dy, dz, yaw, pitch, roll, px, .795, pz, delay);
       // Each local +x,+z corner receives one diagonal cut.
       function shoulder(radius, cut, width, bottom, top, mat, bevel) {
         const tangent = radius - cut;
@@ -1023,16 +1024,25 @@
         const tx = dx + yaw * (z - pz) - .109 * roll;
         const ty = dy + rise + roll * (x - px) - pitch * (z - pz);
         const tz = dz - yaw * (x - px) + .109 * pitch;
-        piece(tx, ty, tz, spin, 0, 0, x, .905, z, .008 * index + .013 * (d + 1));
-        stud(u, .913, 1.759, .078, .014, nickel, .005);
-        stud(u, .921, 1.759, .058, .006, graphite, .002);
+        // Split spring washer. Match the shaft's lateral motion and float
+        // the washer halfway between the countersink and the turning head.
+        piece(tx, ty - rise * .5, tz, spin * .17, 0, 0, x, .914, z, delay);
+        const washer = [];
+        for (let j = 0; j <= 24; j++) {
+          const a = d * (j * .246 + index);
+          washer.push([x + .061 * Math.cos(a), .913 + j * .00021, z + .061 * Math.sin(a)]);
+        }
+        g.tube(washer, .007, rose);
+        piece(tx, ty, tz, spin, 0, 0, x, .905, z, delay);
+        stud(u, .932, 1.759, .078, .014, nickel, .005);
+        stud(u, .94, 1.759, .058, .006, graphite, .002);
         // Six-lobed drive sockets turn with the fasteners. Offset the
         // intersecting broach cuts slightly in height for stable rasterization.
         for (let i = 0; i < 3; i++) {
           const angle = .23 * index + d * .58 + Math.PI * i / 3;
-          block(u, .924 + i * .0006, 1.759, .087, .004, .026, recess, .001, angle);
+          block(u, .943 + i * .0006, 1.759, .087, .004, .026, recess, .001, angle);
         }
-        stud(u, .821, 1.759, .034, .16, titanium, .005);
+        stud(u, .834, 1.759, .034, .192, titanium, .005);
         // A continuous helical thread moves rigidly with the rotating head.
         const helix=[];
         for (let k = 0; k <= 80; k++) {
@@ -1043,27 +1053,89 @@
       });
     });
 
-    // A polished metal reveal separates the engraved face from a dark gasket.
-    piece(.04, .86, -.41, -.187, .207, -.034, 0, .891, 0, .079);
-    plate(3.419, .84, .865, graphite, .011);
-    plate(3.282, .849, .899, recess, .018);
-    plate(3.209, .895, .914, copper, .007);
+    // Two banks of bent copper heat pipes lie between the fin crowns
+    // (.839) and the cover (.899). Split the evaporator down its center
+    // seam to show the individual pipes and the two condenser headers.
+    for (const side of signs) {
+      piece(side * .492, .106, .219, -.042 * side, .116, .05 * side,
+        side * .759, .869, 0, .232);
+      const inner = side * .113, outer = side * 1.388;
+      box(inner, .866, 0, .217, .052, 1.306, bronze, 0, .008);
+      box(inner, .893, 0, .178, .006, 1.249, rose, 0, .002);
+      box(inner, .896, 0, .091, .001, 1.177, graphite, 0, 0);
+      box(outer, .866, 0, .167, .052, 2.781, copper, 0, .008);
+      box(outer, .893, 0, .114, .006, 2.731, nickel, 0, .002);
+      box(outer, .896, 0, .07, .001, 2.616, bronze, 0, 0);
+      for (let i = 0; i < 8; i++) {
+        const start = (i - 3.5) * .151, end = (i - 3.5) * .352;
+        // Tangents at both ends lie along X so the tubes enter the
+        // cylindrical ferrules squarely, even at the outermost bends.
+        const path = [[side * .21, start]];
+        for (let j = 0; j <= 10; j++) {
+          const t = j / 10;
+          path.push([side * (.342 + .851 * t), start + (end - start) * t * t * (3 - 2 * t)]);
+        }
+        path.push([side * 1.315, end]);
+        g.tube(path.map(([u,v]) => [u, .869, v]), .025, i % 2 ? rose : finMetal);
+        wire(path, .8945, .013, crown, i % 2 ? routePulse(i, side, 'amber') : null);
+        for (const [u, v, dir] of [[.22, start, 1], [1.306, end, -1]]) {
+          const at = d => [side * (u + d * dir), .869, v];
+          g.tube([at(0), at(.083)], .029, titanium);
+          g.tube([at(.022), at(.062)], .03, gold);
+        }
+        box(inner, .897, start, .065, .002, .036, copper, 0, 0);
+        box(outer, .896, end, .051, .002, .123, graphite, 0, 0);
+        box(outer, .897, end, .036, .001, .077, gold, 0, 0);
+      }
+    }
+
+    // A continuous, open gasket lifts clear before the headers move.
+    // Butt the short rails into the long ones at the two inner corners.
+    piece(0, .501, -.142, -.083, .135, -.025, 0, .87, 0, .126);
+    edges((block, stud, trace, index) => {
+      const short = index % 2;
+      block(0, .852, 1.561, short ? 2.998 : 3.246, .024, .124, graphite, .009);
+      block(0, .877, 1.55, short ? 2.998 : 3.202, .039, .102, recess, .008);
+      block(0, .897, 1.553, short ? 3.032 : 3.18, .002, .074, bronze);
+      block(0, .898, 1.553, 2.951, .001, .028, rose);
+      for (const d of signs) {
+        for (let i = 0; i < 3; i++) {
+          block(d * (1.23 + .074 * i), .88, 1.602, .043, .026, .005, nickel);
+        }
+      }
+    });
+
+    // The vents lift off the face first. Share the hinge and angles with
+    // the cap so their housings sweep back along with the lettering.
+    function cap(side = 0, end = 0) {
+      const vent = side !== 0;
+      piece(.04 + .413 * side, vent ? 1.249 : 1.045, -.686 + .11 * end,
+        -.187, .207, -.034, 0, .891, 0, vent ? .013 : .064);
+    }
+    cap();
+    plate(3.209, .899, .914, copper, .007);
     plate(3.164, .911, .922, gold, .004);
     plate(3.126, .916, .926, recess, .004);
-    box(0, .901, 0, 3.08, .084, 3.08,
-      { color: '#242b37', metal: .76, rough: .3, finish: 'logo' }, 0, .032);
+    box(0, .923, 0, 3.08, .04, 3.08,
+      { color: '#242b37', metal: .76, rough: .3, finish: 'logo' }, 0, .018);
     g.inlay(.942,3.08);
 
-    // Pocketed side vents. Each blade has a dark heel and a bright rolled
-    // lip. The lid can be seen through the open slots at grazing angles.
+    // Enameled pockets stay behind when the four louver cartridges lift.
+    // The recessed thermal strips show through the slits in the closed cap.
     for (const sx of signs) for (const sz of signs) {
       const x=sx*1.288, z=sz*.324;
       box(x,.946,z,.127,.01,.48,recess,0,.004);
       box(x,.952,z,.096,.004,.444,bronze,0,0);
       box(x,.955,z,.087,.004,.437,recess,0,0);
+      for (const d of signs) {
+        const u = x + d * .023;
+        wire([[u,z-.202],[u,z+.202]],.9575,.014,rose,
+          d === sx ? routePulse(sx+sz,d,'amber') : null);
+      }
+      cap(sx,sz);
       for (let j=-4;j<=4;j++) {
         const v=z+j*.046;
-        box(x,.972,v,.118,.035,.023,graphite,sz*.18,.006);
+        box(x,.973,v,.118,.031,.023,graphite,sz*.18,.006);
         box(x,.989,v,.107,.004,.013,titanium,sz*.18,0);
       }
       for (const d of signs) {
@@ -1074,12 +1146,14 @@
 
       // A stepped land follows the two right-angle turns of each engraved
       // corner. Sockets at the bend locate the polished cover strip.
+      cap();
       const path=[[.302,1.313],[.576,1.313],[.77,1.119],[1.112,1.119],
         [1.201,1.03],[1.201,.764]].map(([u,v])=>[sx*u,sz*v]);
       wire(path,.945,.048,recess);
       wire(path,.946,.032,bronze);
       const conduit=path.map(([u,v])=>[u,.956,v]);
       g.tube(conduit,.0125,titanium);
+      wire(path,.969,.011,gold,routePulse(sx,sz,sz > 0 ? 'amber' : 'ice'));
       for (const j of [0,3,5]) {
         const [u,v]=path[j];
         cylinder(u,.953,v,.046,.019,recess,.003);
@@ -1094,7 +1168,12 @@
     edges((block, stud, trace, index) => {
       trace([[1.158, 1.473], [1.393, 1.473], [1.473, 1.393], [1.473, 1.158]], .945, .015, titanium);
       trace([[1.256, 1.433], [1.374, 1.433], [1.433, 1.374], [1.433, 1.256]], .945, .008, bronze);
-      if (index === 3) stud(1.269, .945, 1.269, .047, .006, gold, .002);
+      if (index === 3) {
+        stud(1.269, .945, 1.269, .047, .006, gold, .002);
+        const [x, z] = turns[index](1.269, 1.269);
+        annulus(x, .946, z, .071, .018, recess);
+        annulus(x, .947, z, .069, .007, titanium);
+      }
       if (index === 0) {
         for (let i = 0; i < 5; i++) {
           const x = (i - 2) * .107;

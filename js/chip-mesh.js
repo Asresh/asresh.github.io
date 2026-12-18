@@ -241,11 +241,11 @@
 
   // A custom cut-metal monogram. In the shader the red channel is the
   // engraving mask and the green channel carries the fine register marks.
-  function artwork() {
+  function artwork(resolution=2048) {
     const canvas=document.createElement('canvas');
-    canvas.width=canvas.height=2048;
+    canvas.width=canvas.height=resolution;
     const c=canvas.getContext('2d',{alpha:false});
-    c.scale(2,2);
+    c.scale(resolution/1024,resolution/1024);
     // Blue records the depth of laser cuts. Mirror one quarter of the
     // machining pattern, keeping a clear field around the inlaid letters.
     function line(path,width,color) {
@@ -253,6 +253,8 @@
       c.lineWidth=width;
       c.stroke(new Path2D(path));
     }
+    // The two shoulders of the lid have mirror-cut paths with a narrow
+    // gold wall and a dark recessed floor. Leave the inlay and name clear.
     for (const a of [-1,1]) for (const b of [-1,1]) {
       c.save();
       c.translate(a<0?1024:0,b<0?1024:0);
@@ -276,6 +278,16 @@
       }
       line('M141 104 H283 L321 142 H392',3,'#00008d');
       line('M192 115 H275 L313 153 H362',2,'#00009f');
+      for(let i=0;i<9;i++) {
+        const x=165+8*i, y=302-5*i, last=338+15*i;
+        const cut='M'+x+' '+(374-i*9)+' V'+y+' l89 -89 H'+last;
+        line(cut,3.5,'#0000ad');
+        line(cut,1.25,i%3?'#002b23':'#00881f');
+        c.beginPath();
+        c.arc(last,y-89,2.6,0,2*PI);
+        c.fillStyle=i%3?'#00523a':'#00c000';
+        c.fill();
+      }
       c.fillStyle='#008c00';
       c.fillRect(391,139,10,6);
       c.fillRect(362,151,5,4);
@@ -284,6 +296,21 @@
       c.fillStyle='#005f00';
       for(let i=0;i<7;i++) c.fillRect(79,376+12*i,10,4);
       c.restore();
+    }
+    // Close-set, interleaved loops give the perimeter the fine engraved
+    // texture of a machined dial. Mip filtering blends them at a distance.
+    for (const d of [-1,1]) {
+      for(let i=0;i<26;i++) {
+        c.beginPath();
+        for (let j=-168;j<=168;j++) {
+          const a=j/168;
+          const y=2*i+13*sin(a*7.5+i*.19)*cos(a*1.57);
+          c.lineTo(512+j*1.57,512+d*(246+y+22*a*a));
+        }
+        c.strokeStyle=i%6?'#00009a':'#005b07';
+        c.lineWidth=1.12;
+        c.stroke();
+      }
     }
     const mark=new Path2D();
     for (const {outline} of letters) {
@@ -308,6 +335,12 @@
     }
     c.fillStyle='#ff0000';
     lettering('ASRESH KURICHETI',509,689,34,10);
+    c.fillStyle='#00bc00';
+    lettering('A K   /   0 1',512,838,13,2);
+    for(const sign of [-1,1]) {
+      c.fillRect(512+sign*103-33,832,66,1.5);
+      for(let i=0;i<19;i++) c.fillRect(512+sign*(90+i*7),108,2,i%6?7:13);
+    }
     c.fillStyle='#00ff00';
     c.beginPath();
     c.moveTo(53,54); c.lineTo(100,54); c.lineTo(53,101); c.closePath(); c.fill();

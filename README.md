@@ -76,13 +76,23 @@ Layout and visual language adapted from [Brittany Chiang's v4](https://v4.britta
 
 The [homepage](https://asresh.github.io/) opens on a custom processor. Scrolling separates four layers, then rotates and disassembles the heat spreader, silicon die, interposer and substrate in turn. They come back together before the board powers up. Scroll up to reverse the sequence or select **Skip intro** to reach the bio.
 
-Click or tap any part of the chip to inspect it, or use the magnifier for a centered close-up. The camera renders the selected area at full resolution. Tap again, scroll or press Escape to return. Pausing holds the current view and removes the extra scrolling distance. The system reduced-motion preference skips the sequence.
+Use the chapter buttons on wide screens to jump to a particular view. Click or tap any detail to inspect it, or use the magnifier for a centered close-up. Drag to pan and adjust the slider from 1.5× to 20×. The camera stays still and the renderer projects the geometry again for each magnification. Tap again, scroll or press Escape to return. Pausing holds the current view and removes the extra scrolling distance. The system reduced-motion preference skips the sequence.
 
-The scene uses a 3840 × 2160 WebGL 2 canvas, rotated to 2160 × 3840 in portrait. Supported high-density desktop displays use 4× multisampling. A depth pass adds contact shadows, and the final pass filters fine details before scaling to the display. Browsers without WebGL 2 transition between seven 4K stills rendered from the same model, without interactive zoom.
+The live scene starts at 3840 × 2160 in WebGL 2, rotated to 2160 × 3840 in portrait. Supported high-density desktop displays use up to 4× multisampling. If frames consistently take more than 38 ms, the renderer drops multisampling and can step down to 1440p and 1080p during motion. Zoom and pause restore 4K. A depth pass adds contact shadows, and the final pass filters fine details before scaling to the display. Browsers without WebGL 2 transition between seven 4K stills rendered from the same model, without interactive zoom or export.
+
+### Export an 80K still
+
+On a desktop browser with WebGL 2 and the File System Access save picker, open the site over HTTPS or localhost. At a window width of at least 900 pixels, select the download icon beside the magnifier. Choose **Save ZIP** and keep the tab open. Allow several minutes and up to 14 GB of free space. The scene freezes while the dialog is open. Cancel or press Escape to stop an export in progress.
+
+The archive contains the full camera frame without the page controls or captions. It may show more at the edges than the cropped browser view. In landscape the 76,800 × 43,200 image consists of 25 columns and 22 rows of PNGs, numbered from the top left. Portrait swaps the dimensions. The included README gives the exact placement of each tile.
+
+`js/chip-export.js` streams the PNGs into a local ZIP64 file. The renderer draws an off-axis view for each tile with 384 pixels of overlap on each side, then discards the overlap after lighting and filtering. All tiles share the same pose, light, shadow map and screen coordinates. The browser never has to allocate a 3.3-gigapixel canvas.
+
+### Model and motion
 
 Each `piece` call in `js/chip-package.js` groups the subsequent solids and wiring around a pivot. The shared vertex transformation in `js/chip-shaders.js` keeps those parts, their contact paths and their shadows together. The four chapter entries in `js/chip-showcase.js` set the camera angles, framing, timing and text.
 
-The eight socket arms in `js/chip-socket.js` pivot on the board as the processor lifts. The first entry of the `opening` array drives these locks and the other four control the chip layers. In `js/chip-mesh.js`, each letter outline defines both the recessed seat and the beveled gold insert. The `tube` helper sweeps a round profile along the bond wires, springs and screw threads. These meshes use the same lighting and shadow passes as the rest of the package.
+The eight socket arms in `js/chip-socket.js` pivot on the board as the processor lifts. The first entry of the `opening` array drives these locks and the other four control the chip layers. In `js/chip-mesh.js`, each letter outline defines both the recessed seat and the beveled gold insert. The `tube` helper sweeps a round profile along the bond wires, springs, heat pipes and screw threads. These meshes use the same lighting and shadow passes as the rest of the package. The memory banks, logic cells, clock trees and wiring in `js/chip-die.js` use a shared 2048-unit floorplan with the raised geometry, rendered into a 4096-pixel texture on capable desktops.
 
 The camera, layer positions and frame buffers are in `js/chip-showcase.js`. The board, package, die artwork, geometry and shaders are in the other `js/chip-*.js` files. The scene uses the shared animation loop and pause control in `js/main.js` and releases its large render targets off screen.
 

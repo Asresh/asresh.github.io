@@ -23,7 +23,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="css/styles.css?v=20261217-uhd-guide" />
-  <link rel="stylesheet" href="css/showcase.css?v=20261217-relief" />
+  <link rel="stylesheet" href="css/showcase.css?v=20261217-optics" />
   <link rel="stylesheet" href="css/featured-motion.css?v=20261217-uhd-guide" />
 </head>
 <body>
@@ -104,8 +104,8 @@
 <main id="content">
   <section id="build-showcase" class="build-showcase" aria-labelledby="showcase-heading" aria-describedby="chip-description">
     <div class="showcase-stage">
-      <p id="chip-description" hidden>As you scroll, the socket arms release a processor with a raised gold AK monogram. The heat spreader, silicon die, interposer and substrate separate, rotate and break into smaller parts. The chip reassembles, locks into the socket and powers up. When zoom is available, tap a detail or use the magnifier. Tap again, scroll or press Escape to return.</p>
-      <img class="showcase-board" src="assets/chip-processor.webp?v=4" fetchpriority="high" width="3840" height="2160"
+      <p id="chip-description" hidden>As you scroll, the socket arms release a processor with a raised gold AK monogram. The heat spreader, silicon die, interposer and substrate separate, rotate and break into smaller parts. The chip reassembles, locks into the socket and powers up. Tap a detail or use the magnifier to inspect it. Adjust magnification with the slider and drag to pan. Tap again, scroll or press Escape to return.</p>
+      <img class="showcase-board" src="assets/chip-processor.webp?v=5" fetchpriority="high" width="3840" height="2160"
         alt="" decoding="async" />
       <div class="showcase-annotations" aria-hidden="true">
         <span class="showcase-label">Heat spreader</span>
@@ -128,13 +128,35 @@
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v17M5 13l7 7 7-7"/></svg>
           <span class="showcase-chapter">Scroll to explore</span>
         </div>
+        <div class="chip-chapters" role="group" aria-label="Jump to a processor view"></div>
+        <div class="chip-loupe">
+          <label for="chip-scale">Zoom</label>
+          <input id="chip-scale" type="range" min="1.5" max="20" step=".1" value="2.5" />
+          <output for="chip-scale">2.5×</output>
+        </div>
         <a href="#hero" class="skip-intro">Skip intro <span aria-hidden="true">↓</span></a>
+        <button type="button" class="chip-save" aria-haspopup="dialog" title="Export 80K still" aria-label="Export 80K still" hidden>
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/>
+          </svg>
+        </button>
         <button type="button" class="chip-zoom" aria-pressed="false" title="Zoom in on the chip" aria-label="Zoom in on the chip">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <circle cx="10" cy="10" r="7.25"/><path d="m15.5 15.5 5.5 5.5M6.8 10h6.4"/><path class="zoom-plus" d="M10 6.8v6.4"/>
           </svg>
         </button>
       </div>
+      <dialog class="chip-export" aria-labelledby="chip-export-title" aria-describedby="chip-export-note">
+        <h3 id="chip-export-title">Export an 80K still</h3>
+        <p id="chip-export-note">Save this frame as a ZIP of 550 lossless PNG tiles with assembly instructions. Allow several minutes and up to 14 GB of free space.</p>
+        <p class="chip-dimensions"></p>
+        <progress aria-label="Rendering tiles" hidden></progress>
+        <p role="status"></p>
+        <div>
+          <button type="button" class="chip-cancel" autofocus>Cancel</button>
+          <button type="button" class="chip-start">Save ZIP</button>
+        </div>
+      </dialog>
     </div>
   </section>
 
@@ -2526,12 +2548,13 @@
 <script src="js/guides-logic.js?v=20261217-uhd-guide"></script>
 <script src="js/guides-systems.js?v=20261217-uhd-guide"></script>
 <script src="js/chip-board.js?v=20261217-relief"></script>
-<script src="js/chip-socket.js?v=20261217-relief"></script>
-<script src="js/chip-package.js?v=20261217-relief"></script>
-<script src="js/chip-die.js?v=20261217-relief"></script>
-<script src="js/chip-mesh.js?v=20261217-relief"></script>
-<script src="js/chip-shaders.js?v=20261217-relief"></script>
-<script src="js/chip-showcase.js?v=20261217-relief"></script>
+<script src="js/chip-socket.js?v=20261217-optics"></script>
+<script src="js/chip-package.js?v=20261217-optics"></script>
+<script src="js/chip-die.js?v=20261217-optics"></script>
+<script src="js/chip-mesh.js?v=20261217-optics"></script>
+<script src="js/chip-shaders.js?v=20261217-optics"></script>
+<script src="js/chip-export.js?v=20261217-optics"></script>
+<script src="js/chip-showcase.js?v=20261217-optics"></script>
 <script src="js/main.js?v=20261217-relief"></script>
 </body>
 </html>

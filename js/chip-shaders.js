@@ -171,10 +171,13 @@
       vec3 col=paint.rgb;
       float metal=paint.a, rough=props.x;
       vec3 emit=vec3(0.);
-      vec3 cyan=vec3(.17,.79,1.);
-      vec3 orange=vec3(1.,.39,.084);
+      vec3 cyan=vec3(.018,.67,1.);
+      vec3 orange=vec3(1.,.31,.034);
       float distanceXZ=length(P.xz);
-      float wave=streak(distanceXZ-2.-max(0.,progress-.93)*124.,.95)*smoothstep(.92,.947,progress);
+      // The supply reaches the socket first. A moving front and its
+      // reflected pulse race through the fan-out as the levers lock.
+      float radius=distanceXZ-1.95-max(0.,progress-.935)*132.;
+      float wave=(streak(radius,.64)+.56*streak(radius+1.36,.17))*smoothstep(.926,.946,progress);
       float t=time*.085+progress*1.74;
       float sweep=sin(t*2.5);
       float brushing=0.;
@@ -190,13 +193,14 @@
         col*=1.+resolved*(edge*.61-.64*smoothstep(.67,1.,abs(flank)));
         rough=mix(rough,.17,edge*resolved);
         if(signal.y>0.) {
-          float x=fract(st.x-time*.6*signal.y-progress*5.2-signal.x+.5)-.5;
-          float width=clamp(.14/st.y,.016,.13);
-          float flow=streak(x,width)+.42*streak(x+.066,.098)*(1.-smoothstep(-.035,.035,x));
+          float x=fract(st.x-time*.46*signal.y-progress*4.7-signal.x+.5)-.5;
+          float width=clamp(.12/st.y,.018,.13);
+          float flow=streak(x,width)+.48*streak(x+.059,.123)*(1.-smoothstep(-.024,.028,x));
           vec3 hue=mix(orange,cyan,signal.z);
-          emit+=hue*(.13+5.6*flow+.27*ignition+wave*3.5);
-          emit+=vec3(1.,.95,.8)*streak(x,width*.48)*2.01;
-          col=mix(col,hue,.46);
+          float core=1.-.76*resolved*smoothstep(.29,.96,abs(flank));
+          emit+=hue*(.25+8.6*flow+.48*ignition+wave*6.)*core;
+          emit+=vec3(1.,.95,.8)*streak(x,width*.48)*3.4*core;
+          col=mix(col,hue,.63);
         } else {
           emit+=col*(.08+.89*wave);
         }
@@ -207,11 +211,15 @@
           // Directional satin mask on the board and a subtle contact field.
           float grain=texture(noiseMap,P.xz*vec2(.41,.6)).r;
           float weave=texture(noiseMap,P.xz*vec2(.094,.59)).r;
-          col*=.68+grain*.42+weave*.19;
+          col*=.54+grain*.51+weave*.23;
+          // A fine woven laminate is visible between traces in a close-up.
+          vec2 grid=P.xz*133.;
+          vec2 cloth=cos(grid*6.28318)*(1.-smoothstep(vec2(.14),vec2(.55),fwidth(grid)));
+          col*=1.+.062*cloth.x*cloth.y;
           float gap=max(abs(P.x),abs(P.z))-2.12;
           col*=.25+.75*smoothstep(0.,.5,gap);
           emit+=vec3(.14,.053,.012)*wave;
-          emit+=vec3(.15,.049,.012)*streak(gap-.15,.34);
+          emit+=vec3(.32,.064,.011)*streak(gap-.11,.24);
         }
         if(mode==1 || mode==3 || mode==6 || mode==7) {
           // Object-space metal grain stays attached during rotation. Two
@@ -220,7 +228,10 @@
           float fine=texture(noiseMap,uv*vec2(.021,.49)).r-.5;
           float coarse=texture(noiseMap,uv*vec2(.012,.088)).r-.5;
           float tooth=texture(noiseMap,uv*.46).r-.5;
-          brushing=fine*.28+coarse*.082+tooth*.15;
+          // Retain tool marks beyond the first order of brushing at macro
+          // magnification. They average to neutral in the wide shot.
+          float striae=texture(noiseMap,uv*vec2(.073,3.7)).r-.5;
+          brushing=fine*.28+coarse*.082+tooth*.15+striae*.22;
           col*=1.+brushing;
           rough=clamp(rough+brushing*.35,.12,.72);
           n=normalize(n+vec3(0.,0.,brushing*.144));
@@ -233,9 +244,10 @@
           // brushed upper face of the solid-gold monogram.
           float plane=smoothstep(.89,.99,N.y);
           float stripe=materialPoint.x+.35*materialPoint.z-1.56*sin(t*3.6);
-          float sheen=streak(stripe,.137)*.65+streak(stripe-.21,.43)*.52;
-          emit+=vec3(1.,.649,.29)*(.09+.08*plane+.23*ignition+.72*sheen+1.4*burst);
-          col*=.83+brushing*.28;
+          float sheen=streak(stripe,.088)*.82+streak(stripe-.21,.39)*.67;
+          emit+=vec3(1.,.54,.126)*(.16+.15*plane+.32*ignition+1.05*sheen+1.4*burst);
+          emit+=vec3(1.,.84,.51)*streak(stripe+.096,.019)*.48;
+          col*=vec3(.97,.81,.56)*(.93+brushing*.34);
         }
         if(mode==6 && N.y>.95) {
           vec2 label=texture(printMap,st).rg;
@@ -246,26 +258,35 @@
           vec3 mark=texture(logo,st).rgb;
           vec3 opposite=texture(logo,st+vec2(.001,.0013)).rgb - texture(logo,st-vec2(.001,.0013)).rgb;
           float edge=opposite.r-opposite.b*.63+opposite.g*.42;
-          float glint=streak(st.x+st.y*.28-.64-sin(t*3.6)*.85,.165);
+          float glint=streak(st.x+st.y*.28-.64-sin(t*3.6)*.49,.138);
           engraving=mark.b;
-          col=mix(col,vec3(.68,.55,.38),mark.g);
+          // Shallow diamond knurling in the field around the raised letters.
+          vec2 facet=vec2(st.x+st.y,st.x-st.y)*89.;
+          vec2 lines=cos(facet*6.28318)*(1.-smoothstep(vec2(.12),vec2(.55),fwidth(facet)));
+          col*=.73+.15*lines.x*lines.y;
+          col=mix(col,vec3(.67,.44,.18),mark.g);
           col=mix(col,vec3(.99,.762,.48)*(1.+brushing),mark.r);
           n=normalize(n+edge*vec3(-.54,0.,-.69));
           col*=1.-.28*mark.r;
           emit+=mark.r*(vec3(.23,.117,.04)+vec3(1.,.65,.28)*(.08+.21*ignition+.71*glint+1.4*burst));
-          emit+=mark.g*orange*.32;
+          emit+=mark.g*orange*(.26+glint*.82+ignition*.64);
           rough=mix(rough,.19,mark.r)+.14*engraving;
           metal=.84;
         }
         if(mode==2 && N.y>.94) {
           die=1.;
           vec3 pattern=texture(silicon,st).rgb;
-          vec3 rainbow=.5+.5*cos(st.x*6.+st.y*2.+V.x*9.+time*.55+vec3(0.,2.1,4.2));
-          float scan=streak(st.x+st.y*.32-.66-.87*sin(t*4.),.08);
-          float cells=pow(.5+.5*sin(dot(floor(st*20.),vec2(2.77,7.4))+time*3.1),6.);
-          col=pattern*(.54+rainbow*.62);
-          emit+=pattern*(.19+scan*.70+.52*cells);
-          emit+=vec3(.09,.35,.66)*scan*.22;
+          // Thin-film interference follows the face of each turning
+          // chiplet. Signal fronts pick out the metal routing in the mask.
+          float optical=dot(st,vec2(7.3,3.1))+dot(V,n)*16.+V.x*4.;
+          vec3 film=.54+.46*cos(optical+vec3(.4,2.48,4.56));
+          float trace=smoothstep(.31,.83,max(pattern.r,pattern.g));
+          float scan=st.x+st.y*.32-.66-.84*sin(t*4.);
+          float flash=streak(scan,.033)+.4*streak(scan-.08,.16);
+          float lane=abs(fract((st.x+st.y)*2.5-time*.43-progress*9.)-.5);
+          col=pattern*(.48+film*.76);
+          emit+=pattern*(.16+.86*flash+trace*streak(lane,.048)*1.3);
+          emit+=vec3(.03,.37,.76)*flash*(.08+trace*.73);
           metal=.76;
           rough=.28;
         }
@@ -273,7 +294,7 @@
           float x=fract(st.y*.8+props.w-time*.86-progress*4.+.5)-.5;
           float h=min(st.y,1.-st.y);
           float core=smoothstep(.116,.129,h);
-          emit=col*((.08+5.6*streak(x,.073))*core+1.1*streak(h-.072,.007));
+          emit=col*((.13+8.8*streak(x,.085))*core+1.6*streak(h-.072,.007));
           vec3 plating=mix(vec3(.8,.47,.19),vec3(.61,.67,.76),step(.089,h));
           col=mix(plating*(1.-.71*streak(h-.043,.006)),col*.19,core);
         }
@@ -323,7 +344,7 @@
           float pos=dot(materialPoint.xz,vec2(.92,.46))+1.1*V.x+.7*V.z;
           float u=pos-1.85*sin(.43*time+progress*16.-.42);
           float wash=streak(u,.58)+.3*streak(u-.64,.1);
-          env+=vec3(.28,.56,1.)*wash*(.71+brushing*.6);
+          env+=vec3(.17,.54,1.)*wash*(.68+brushing*.74);
           env+=vec3(1.3,.85,.52)*streak(u+.42,.055)*grazing;
           base*=.89+.11*smoothstep(.15,1.4,abs(u));
         }
@@ -336,6 +357,14 @@
       float flicker=.65+.35*cos(time*4.6+props.w*6.28+2.*P.x+progress*19.);
       emit+=paint.rgb*props.y*(1.08+2.46*flicker+ignition+wave*3.);
       vec3 hdr=base*(1.-.32*die)*(1.-.83*engraving)+emit;
+      // Raking lights on opposite edges of the socket pick out each
+      // stepped ridge. A soft reflection falls on the board behind it.
+      float shoulder=max(abs(P.x),abs(P.z));
+      float ring=streak(shoulder-2.02,.51);
+      float backlight=sat(-.47*P.x-.35*P.z+.3);
+      vec3 edgeTint=mix(vec3(1.,.285,.053),vec3(.035,.55,1.),backlight);
+      hdr+=edgeTint*ring*(.053+.26*bevel+.55*fresnel)*(.48+.9*metal)*(.63+.55*lit);
+      hdr+=vec3(.008,.044,.083)*streak(P.z+3.6,1.76)*streak(P.x+1.7,3.)*onBoard;
       float haze=smoothstep(4.,13.,distanceXZ);
       hdr=mix(hdr,vec3(.008,.017,.036),haze*.98);
       // Keep the moving subject crisp. Let the board fall into the blue
@@ -352,7 +381,7 @@
       hdr=mix(hdr,vec3(.004,.011,.028)+hdr*.09,away);
       hdr*=1.+.083*isolation;
       float focus=length(eye-P)-lens.z;
-      float blur=smoothstep(lens.w+.36,lens.w+5.4,abs(focus))*(1.-isolation);
+      float blur=smoothstep(lens.w+.33,lens.w+4.15,abs(focus))*(1.-isolation);
       blur=max(blur,away*.91);
       pixel=vec4(hdr/(hdr+1.),blur);
     }
@@ -410,6 +439,7 @@
     uniform sampler2D image, highlights;
     uniform vec4 light;
     uniform vec2 viewport;
+    uniform vec4 filmWindow;
     uniform vec2 inspection;
     uniform float minLod;
     uniform bool antialiased;
@@ -445,21 +475,26 @@
                 textureLod(highlights,uv,3.36).rgb*.74+
                 textureLod(highlights,uv,5.12).rgb*1.04+
                 textureLod(highlights,uv,6.8).rgb*1.14;
-      hdr+=glow*.46;
-      vec2 screen=(uv-.5)/viewport;
-      float vignette=1.-smoothstep(.16,.82,length(screen))*.65;
+      hdr+=glow*.64;
+      vec2 filmUV=uv*filmWindow.xy+filmWindow.zw;
+      vec2 screen=(filmUV-.5)/viewport;
+      float vignette=1.-smoothstep(.14,.78,length(screen))*.72;
       // A shaft of cool backlight gives depth to the gap above the board.
       float rising=smoothstep(.04,.12,light.y)*(1.-smoothstep(.88,.94,light.y));
       vec2 shaft=(screen-vec2(.06,.37))*vec2(2.7,3.2);
-      hdr+=vec3(.021,.085,.165)*exp(-dot(shaft,shaft))*rising;
+      hdr+=vec3(.012,.114,.192)*exp(-dot(shaft,shaft))*rising;
       vec2 bounce=(screen-vec2(.11,-.06))*vec2(2.8,2.3);
-      hdr+=vec3(.012,.033,.055)*exp(-dot(bounce,bounce))*inspection.x;
+      hdr+=vec3(.01,.047,.068)*exp(-dot(bounce,bounce))*inspection.x;
+      vec2 pool=(screen-vec2(.29,-.36))*vec2(3.3,4.3);
+      hdr+=vec3(.16,.048,.012)*exp(-dot(pool,pool))*rising;
       hdr*=vignette;
       // Highlight shoulder leaves room for the live copper and optical bloom.
-      vec3 mapped=hdr/(.72+hdr*.84);
-      mapped=pow(max(mapped,vec3(0.)),vec3(1.13));
-      float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5;
-      pixel=vec4(mapped+grain*.009,1.);
+      vec3 mapped=hdr/(.665+hdr*.83);
+      mapped=pow(max(mapped,vec3(0.)),vec3(1.21));
+      mapped=mix(vec3(intensity(mapped)),mapped,1.14);
+      vec2 coord=gl_FragCoord.xy+round(filmWindow.zw*vec2(textureSize(image,0))/filmWindow.xy);
+      float grain=fract(52.982*fract(dot(coord,vec2(.06711,.005837))))-.5;
+      pixel=vec4(mapped+grain*.006,1.);
     }
   `;
 
